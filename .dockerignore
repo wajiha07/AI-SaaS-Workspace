@@ -1,0 +1,17 @@
+node_modules
+.git
+.next
+dist
+coverage
+*.md
+.env
+.env.*
+!.env.example
+!.env.production.example
+apps/web/.next
+apps/server/dist
+**/*.spec.ts
+**/test
+.turbo
+playwright-report
+test-results

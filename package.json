@@ -1,0 +1,39 @@
+{
+  "name": "ai-workspace-pro",
+  "private": true,
+  "version": "0.1.0",
+  "description": "AI Workspace Pro — enterprise collaborative AI productivity platform",
+  "packageManager": "pnpm@9.15.0",
+  "engines": {
+    "node": ">=20.0.0",
+    "pnpm": "9.x"
+  },
+  "scripts": {
+    "dev": "turbo run dev",
+    "dev:web": "turbo run dev --filter=@ai-workspace/web",
+    "dev:server": "turbo run dev --filter=@ai-workspace/server",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "test:e2e": "turbo run test:e2e",
+    "format": "prettier --write \"**/*.{ts,tsx,js,jsx,json,md,yml,yaml}\"",
+    "format:check": "prettier --check \"**/*.{ts,tsx,js,jsx,json,md,yml,yaml}\"",
+    "clean": "turbo run clean && rm -rf node_modules",
+    "db:generate": "turbo run db:generate --filter=@ai-workspace/server",
+    "db:migrate": "turbo run db:migrate --filter=@ai-workspace/server",
+    "db:seed": "turbo run db:seed --filter=@ai-workspace/server",
+    "docker:up": "docker compose -f docker/docker-compose.yml up -d",
+    "docker:down": "docker compose -f docker/docker-compose.yml down",
+    "docker:logs": "docker compose -f docker/docker-compose.yml logs -f",
+    "docker:up:app": "docker compose -f docker/docker-compose.yml -f docker/docker-compose.app.yml --env-file .env up -d --build",
+    "docker:down:app": "docker compose -f docker/docker-compose.yml -f docker/docker-compose.app.yml --env-file .env down",
+    "docker:logs:app": "docker compose -f docker/docker-compose.yml -f docker/docker-compose.app.yml logs -f",
+    "docker:build": "docker build -f docker/Dockerfile.api -t ai-workspace-api:local . && docker build -f docker/Dockerfile.web -t ai-workspace-web:local ."
+  },
+  "devDependencies": {
+    "prettier": "^3.4.2",
+    "turbo": "^2.3.3",
+    "typescript": "^5.7.2"
+  }
+}

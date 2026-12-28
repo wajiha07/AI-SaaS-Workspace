@@ -1,0 +1,6 @@
+/* App-specific style extensions (shared tokens live in @ai-workspace/ui/globals.css) */
+
+html,
+body {
+  height: 100%;
+}

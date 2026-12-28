@@ -1,0 +1,47 @@
+# syntax=docker/dockerfile:1
+
+FROM node:20-alpine AS base
+RUN corepack enable && corepack prepare pnpm@9.15.0 --activate
+WORKDIR /app
+
+FROM base AS deps
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml turbo.json ./
+COPY apps/server/package.json ./apps/server/
+COPY packages/shared/package.json ./packages/shared/
+COPY packages/config/package.json ./packages/config/
+RUN pnpm install --frozen-lockfile --filter @ai-workspace/server...
+
+FROM deps AS build
+COPY packages/shared ./packages/shared
+COPY packages/config ./packages/config
+COPY apps/server ./apps/server
+RUN pnpm --filter @ai-workspace/shared build \
+  && pnpm --filter @ai-workspace/server exec prisma generate \
+  && pnpm --filter @ai-workspace/server build
+
+FROM node:20-alpine AS runner
+RUN corepack enable && corepack prepare pnpm@9.15.0 --activate \
+  && apk add --no-cache openssl wget
+WORKDIR /app
+ENV NODE_ENV=production
+ENV PORT=4000
+
+COPY --from=build /app/package.json /app/pnpm-lock.yaml /app/pnpm-workspace.yaml ./
+COPY --from=build /app/apps/server/package.json ./apps/server/
+COPY --from=build /app/packages/shared/package.json ./packages/shared/
+COPY --from=build /app/packages/shared/dist ./packages/shared/dist
+COPY --from=build /app/apps/server/dist ./apps/server/dist
+COPY --from=build /app/apps/server/prisma ./apps/server/prisma
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/apps/server/node_modules ./apps/server/node_modules
+COPY --from=build /app/packages/shared/node_modules ./packages/shared/node_modules
+COPY docker/scripts/entrypoint-api.sh /entrypoint.sh
+RUN chmod +x /entrypoint.sh
+
+WORKDIR /app/apps/server
+EXPOSE 4000
+HEALTHCHECK --interval=15s --timeout=5s --retries=5 \
+  CMD wget -qO- http://127.0.0.1:4000/api/v1/health/live || exit 1
+
+ENTRYPOINT ["/entrypoint.sh"]
+CMD ["node", "dist/main.js"]

@@ -1,0 +1,17 @@
+node_modules
+.turbo
+dist
+.next
+.vercel
+coverage
+*.tsbuildinfo
+.env
+.env.local
+.env.*.local
+!.env.example
+.DS_Store
+*.log
+.pnpm-store
+playwright-report
+test-results
+apps/server/prisma/migrations/**/migration_lock.toml.bak
