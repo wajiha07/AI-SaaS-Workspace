@@ -5,7 +5,7 @@
   "description": "AI Workspace Pro — enterprise collaborative AI productivity platform",
   "packageManager": "pnpm@9.15.0",
   "engines": {
-    "node": ">=20.0.0",
+    "node": ">=22.0.0",
     "pnpm": "9.x"
   },
   "scripts": {

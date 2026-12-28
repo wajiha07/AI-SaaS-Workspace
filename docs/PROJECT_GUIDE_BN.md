@@ -222,7 +222,7 @@ Feature flag এখন একটিই কাজে লাগে: `ai.streaming`
 
 ## ৮. লোকালি চালানো
 
-লাগবে: Node 20+, pnpm 9.15, PostgreSQL ও Redis।
+লাগবে: Node 22+, pnpm 9.15, PostgreSQL ও Redis।
 
 ```bash
 cp .env.example .env
