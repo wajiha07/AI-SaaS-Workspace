@@ -1,8 +1,8 @@
 import {
   ConnectedSocket,
   MessageBody,
-  OnGatewayConnection,
   OnGatewayDisconnect,
+  OnGatewayInit,
   SubscribeMessage,
   WebSocketGateway,
   WebSocketServer,
@@ -10,7 +10,7 @@ import {
 import { Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
-import { Server, Socket } from 'socket.io';
+import { Namespace, Server, Socket } from 'socket.io';
 import { PrismaService } from '../prisma/prisma.service';
 
 type AuthedSocket = Socket & {
@@ -21,7 +21,7 @@ type AuthedSocket = Socket & {
   namespace: '/realtime',
   cors: { origin: true, credentials: true },
 })
-export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect {
+export class RealtimeGateway implements OnGatewayInit, OnGatewayDisconnect {
   private readonly logger = new Logger(RealtimeGateway.name);
 
   @WebSocketServer()
@@ -33,32 +33,39 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
     private readonly prisma: PrismaService,
   ) {}
 
-  async handleConnection(client: AuthedSocket) {
-    try {
-      const token =
-        (client.handshake.auth?.token as string | undefined) ||
-        (client.handshake.headers.authorization?.replace(/^Bearer\s+/i, '') as string | undefined);
-      if (!token) {
-        client.disconnect(true);
-        return;
-      }
-      const payload = await this.jwt.verifyAsync<{ sub: string }>(token, {
-        secret: this.config.get<string>('jwt.accessSecret'),
-      });
-      const user = await this.prisma.user.findFirst({
-        where: { id: payload.sub, deletedAt: null },
-        select: { id: true, name: true },
-      });
-      if (!user) {
-        client.disconnect(true);
-        return;
-      }
-      client.data.userId = user.id;
-      client.data.name = user.name;
-      this.logger.debug(`WS connected ${user.id}`);
-    } catch {
-      client.disconnect(true);
-    }
+  /**
+   * Authenticate in middleware so `connect` only fires once `client.data` is set.
+   * Clients emit `workspace:join` immediately on connect.
+   */
+  afterInit(namespace: Namespace) {
+    namespace.use((socket, next) => {
+      this.authenticate(socket as AuthedSocket).then(
+        () => next(),
+        () => next(new Error('Unauthorized')),
+      );
+    });
+  }
+
+  private async authenticate(client: AuthedSocket) {
+    const token =
+      (client.handshake.auth?.token as string | undefined) ||
+      client.handshake.headers.authorization?.replace(/^Bearer\s+/i, '');
+    if (!token) throw new Error('Missing token');
+
+    const payload = await this.jwt.verifyAsync<{ sub: string; purpose?: string }>(token, {
+      secret: this.config.get<string>('jwt.accessSecret'),
+    });
+    if (payload.purpose) throw new Error('Not an access token');
+
+    const user = await this.prisma.user.findFirst({
+      where: { id: payload.sub, deletedAt: null },
+      select: { id: true, name: true },
+    });
+    if (!user) throw new Error('User not found');
+
+    client.data.userId = user.id;
+    client.data.name = user.name;
+    this.logger.debug(`WS connected ${user.id}`);
   }
 
   handleDisconnect(client: AuthedSocket) {
@@ -114,6 +121,12 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
     this.server.to(`workspace:${workspaceId}`).emit(event, payload);
   }
 
+  /** Emit to specific users' personal rooms (joined via `user:subscribe`). */
+  emitToUsers(userIds: string[], event: string, payload: unknown) {
+    if (userIds.length === 0) return;
+    this.server.to(userIds.map((id) => `user:${id}`)).emit(event, payload);
+  }
+
   emitNotification(userId: string, payload: unknown) {
     this.server.to(`user:${userId}`).emit('notification:new', payload);
   }
@@ -167,6 +180,17 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
     @MessageBody() body: { projectId: string },
   ) {
     if (!client.data.userId || !body?.projectId) return { ok: false };
+
+    const project = await this.prisma.project.findFirst({
+      where: {
+        id: body.projectId,
+        deletedAt: null,
+        workspace: { deletedAt: null, members: { some: { userId: client.data.userId } } },
+      },
+      select: { id: true },
+    });
+    if (!project) return { ok: false, error: 'Not a member' };
+
     await client.join(`project:${body.projectId}`);
     return { ok: true };
   }

@@ -8,6 +8,8 @@ import type { AuthUser } from '../../../common/types/auth-user';
 interface JwtPayload {
   sub: string;
   email: string;
+  /** Set on single-purpose tokens (e.g. the 2FA challenge), never on access tokens. */
+  purpose?: string;
 }
 
 @Injectable()
@@ -24,6 +26,9 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
   }
 
   async validate(payload: JwtPayload): Promise<AuthUser> {
+    if (payload.purpose) {
+      throw new UnauthorizedException('Not an access token');
+    }
     const user = await this.prisma.user.findFirst({
       where: { id: payload.sub, deletedAt: null },
       select: {

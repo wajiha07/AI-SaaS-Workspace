@@ -75,6 +75,7 @@ export class AuthController {
   }
 
   @Public()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post('2fa/challenge')
   async twoFactorChallenge(
     @Body() dto: TwoFactorLoginDto,
@@ -131,6 +132,7 @@ export class AuthController {
   }
 
   @ApiBearerAuth()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @Post('verify-email/send')
   sendVerification(@CurrentUser() user: AuthUser) {
     return this.auth.sendVerificationEmail(user.id);
@@ -175,8 +177,8 @@ export class AuthController {
 
   @ApiBearerAuth()
   @Get('sessions')
-  sessions(@CurrentUser() user: AuthUser) {
-    return this.auth.listSessions(user.id);
+  sessions(@CurrentUser() user: AuthUser, @Req() req: Request) {
+    return this.auth.listSessions(user.id, req.cookies?.[REFRESH_COOKIE]);
   }
 
   @ApiBearerAuth()
@@ -198,6 +200,12 @@ export class AuthController {
   }
 
   @Public()
+  @Get('providers')
+  providers() {
+    return this.auth.oauthProviders();
+  }
+
+  @Public()
   @Get('google')
   @UseGuards(OAuthConfiguredGuard('google'), AuthGuard('google'))
   googleAuth() {
@@ -212,11 +220,7 @@ export class AuthController {
       ip: req.ip,
       userAgent: req.headers['user-agent'],
     });
-    this.setRefreshCookie(res, result.refreshToken);
-    const appUrl = this.config.get<string>('appUrl') ?? 'http://localhost:3001';
-    return res.redirect(
-      `${appUrl}/login?oauth=1&accessToken=${encodeURIComponent(result.accessToken)}`,
-    );
+    return this.finishOAuth(res, result);
   }
 
   @Public()
@@ -234,11 +238,18 @@ export class AuthController {
       ip: req.ip,
       userAgent: req.headers['user-agent'],
     });
+    return this.finishOAuth(res, result);
+  }
+
+  /** The web app exchanges the refresh cookie for an access token, so none goes in the URL. */
+  private finishOAuth(res: Response, result: Awaited<ReturnType<AuthService['loginWithOAuth']>>) {
+    const appUrl = this.config.get<string>('appUrl');
+    if ('requires2fa' in result) {
+      // A fragment is never sent to servers or in the Referer header.
+      return res.redirect(`${appUrl}/login#challenge=${result.challengeToken}`);
+    }
     this.setRefreshCookie(res, result.refreshToken);
-    const appUrl = this.config.get<string>('appUrl') ?? 'http://localhost:3001';
-    return res.redirect(
-      `${appUrl}/login?oauth=1&accessToken=${encodeURIComponent(result.accessToken)}`,
-    );
+    return res.redirect(`${appUrl}/login?oauth=1`);
   }
 
   private setRefreshCookie(res: Response, refreshToken: string) {

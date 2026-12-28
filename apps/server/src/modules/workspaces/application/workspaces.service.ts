@@ -2,11 +2,17 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { PlanTier, Prisma, WorkspaceRole } from '@prisma/client';
 import { slugify } from '@ai-workspace/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { effectivePlan } from '../../../common/plan/effective-plan.util';
+import { PlanLimitsService } from '../../../common/plan/plan-limits.service';
+import { EmailService } from '../../auth/infrastructure/email.service';
+import { NotificationsService } from '../../notifications/application/notifications.service';
 import { generateToken, hashToken } from '../../../common/utils/crypto.util';
 import type {
   CreateWorkspaceDto,
@@ -17,7 +23,15 @@ import type {
 
 @Injectable()
 export class WorkspacesService {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly logger = new Logger(WorkspacesService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly config: ConfigService,
+    private readonly email: EmailService,
+    private readonly notifications: NotificationsService,
+    private readonly limits: PlanLimitsService,
+  ) {}
 
   async listForUser(userId: string) {
     const memberships = await this.prisma.workspaceMember.findMany({
@@ -35,32 +49,26 @@ export class WorkspacesService {
       name: m.workspace.name,
       slug: m.workspace.slug,
       logoUrl: m.workspace.logoUrl,
-      plan: m.workspace.subscription?.plan ?? PlanTier.FREE,
+      plan: effectivePlan(m.workspace),
       role: m.role,
     }));
   }
 
   async create(userId: string, dto: CreateWorkspaceDto) {
-    const baseSlug = dto.slug || slugify(dto.name) || 'workspace';
-    let slug = baseSlug;
-    let i = 1;
-    while (await this.prisma.workspace.findUnique({ where: { slug } })) {
-      slug = `${baseSlug}-${i++}`;
-    }
+    await this.limits.assertCanCreateWorkspace(userId);
 
-    const workspace = await this.prisma.workspace.create({
-      data: {
-        name: dto.name,
-        slug,
-        ownerId: userId,
-        members: {
-          create: { userId, role: WorkspaceRole.OWNER },
-        },
-        subscription: {
-          create: { plan: PlanTier.FREE, status: 'ACTIVE', seats: 1 },
-        },
-      },
-      include: { subscription: true },
+    const baseSlug = dto.slug || slugify(dto.name) || 'workspace';
+    const taken = await this.prisma.workspace.findUnique({
+      where: { slug: baseSlug },
+      select: { id: true },
+    });
+    // A random suffix cannot collide with a request running at the same time.
+    const slug = taken ? `${baseSlug}-${generateToken(4)}` : baseSlug;
+    const workspace = await this.insertWorkspace(userId, dto.name, slug).catch((err: unknown) => {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+        return this.insertWorkspace(userId, dto.name, `${baseSlug}-${generateToken(4)}`);
+      }
+      throw err;
     });
 
     return {
@@ -73,6 +81,23 @@ export class WorkspacesService {
     };
   }
 
+  private insertWorkspace(userId: string, name: string, slug: string) {
+    return this.prisma.workspace.create({
+      data: {
+        name,
+        slug,
+        ownerId: userId,
+        members: {
+          create: { userId, role: WorkspaceRole.OWNER },
+        },
+        subscription: {
+          create: { plan: PlanTier.FREE, status: 'ACTIVE', seats: 1 },
+        },
+      },
+      include: { subscription: true },
+    });
+  }
+
   async get(workspaceId: string) {
     const workspace = await this.prisma.workspace.findFirst({
       where: { id: workspaceId, deletedAt: null },
@@ -82,11 +107,11 @@ export class WorkspacesService {
       },
     });
     if (!workspace) throw new NotFoundException('Workspace not found');
-    return workspace;
+    return serializeWorkspace(workspace);
   }
 
   async update(workspaceId: string, dto: UpdateWorkspaceDto) {
-    return this.prisma.workspace.update({
+    const workspace = await this.prisma.workspace.update({
       where: { id: workspaceId },
       data: {
         name: dto.name,
@@ -94,6 +119,7 @@ export class WorkspacesService {
         logoUrl: dto.logoUrl,
       },
     });
+    return serializeWorkspace(workspace);
   }
 
   async getAiProfile(workspaceId: string) {
@@ -171,6 +197,13 @@ export class WorkspacesService {
       where: { workspaceId, user: { email } },
     });
     if (existingMember) throw new ConflictException('User is already a member');
+    await this.limits.assertCanAddMember(workspaceId);
+
+    // A new invite replaces older ones, so only the latest link works.
+    await this.prisma.workspaceInvite.updateMany({
+      where: { workspaceId, email, status: 'PENDING' },
+      data: { status: 'REVOKED' },
+    });
 
     const token = generateToken();
     const invite = await this.prisma.workspaceInvite.create({
@@ -182,7 +215,33 @@ export class WorkspacesService {
         invitedById,
         expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
       },
+      include: {
+        workspace: { select: { name: true } },
+        invitedBy: { select: { name: true } },
+      },
     });
+
+    const path = `/invite?token=${token}`;
+    const link = `${this.config.get<string>('appUrl')}${path}`;
+    const emailSent = await this.sendInviteEmail(email, {
+      link,
+      workspaceName: invite.workspace.name,
+      inviterName: invite.invitedBy.name,
+    });
+
+    const invitee = await this.prisma.user.findFirst({
+      where: { email, deletedAt: null },
+      select: { id: true },
+    });
+    if (invitee) {
+      await this.notifications.notify({
+        userId: invitee.id,
+        type: 'INVITE',
+        title: `${invite.invitedBy.name} invited you to ${invite.workspace.name}`,
+        body: `You were invited as ${invite.role.toLowerCase()}. Open to accept.`,
+        href: path,
+      });
+    }
 
     return {
       id: invite.id,
@@ -190,13 +249,29 @@ export class WorkspacesService {
       role: invite.role,
       status: invite.status,
       expiresAt: invite.expiresAt,
-      ...(process.env.NODE_ENV === 'production' ? {} : { inviteToken: token }),
+      emailSent,
+      // Without a delivered email the inviter has to share the link themselves.
+      ...(emailSent ? {} : { inviteUrl: link }),
     };
+  }
+
+  private async sendInviteEmail(
+    to: string,
+    input: { link: string; workspaceName: string; inviterName: string },
+  ): Promise<boolean> {
+    if (!this.email.configured) return false;
+    try {
+      await this.email.send({ to, ...this.email.inviteEmail(input) });
+      return true;
+    } catch (err) {
+      this.logger.error(`Invite email failed: ${String(err)}`);
+      return false;
+    }
   }
 
   listInvites(workspaceId: string) {
     return this.prisma.workspaceInvite.findMany({
-      where: { workspaceId, status: 'PENDING' },
+      where: { workspaceId, status: 'PENDING', expiresAt: { gt: new Date() } },
       orderBy: { createdAt: 'desc' },
       select: {
         id: true,
@@ -215,6 +290,7 @@ export class WorkspacesService {
         tokenHash: hashToken(token),
         status: 'PENDING',
         expiresAt: { gt: new Date() },
+        workspace: { deletedAt: null },
       },
       include: { workspace: true },
     });
@@ -222,6 +298,11 @@ export class WorkspacesService {
     if (invite.email.toLowerCase() !== userEmail.toLowerCase()) {
       throw new ForbiddenException('Invite email does not match your account');
     }
+
+    const alreadyMember = await this.prisma.workspaceMember.findUnique({
+      where: { workspaceId_userId: { workspaceId: invite.workspaceId, userId } },
+    });
+    if (!alreadyMember) await this.limits.assertCanAddMember(invite.workspaceId);
 
     await this.prisma.$transaction([
       this.prisma.workspaceMember.upsert({
@@ -233,13 +314,21 @@ export class WorkspacesService {
           userId,
           role: invite.role,
         },
-        update: { role: invite.role },
+        update: {}, // never change an existing member's role
       }),
       this.prisma.workspaceInvite.update({
         where: { id: invite.id },
         data: { status: 'ACCEPTED', acceptedAt: new Date() },
       }),
     ]);
+
+    await this.notifications.notify({
+      userId: invite.invitedById,
+      workspaceId: invite.workspaceId,
+      type: 'INVITE',
+      title: `${userEmail} joined ${invite.workspace.name}`,
+      href: '/settings/workspace',
+    });
 
     return {
       workspaceId: invite.workspaceId,
@@ -252,16 +341,16 @@ export class WorkspacesService {
     workspaceId: string,
     memberUserId: string,
     dto: UpdateMemberRoleDto,
-    actorId: string,
+    actorRole: WorkspaceRole,
   ) {
-    if (memberUserId === actorId && dto.role !== 'OWNER') {
-      // prevent accidental self-demotion without transfer flow
-    }
-
     const member = await this.prisma.workspaceMember.findUnique({
       where: { workspaceId_userId: { workspaceId, userId: memberUserId } },
     });
     if (!member) throw new NotFoundException('Member not found');
+
+    if (actorRole !== 'OWNER' && (member.role === 'OWNER' || dto.role === 'OWNER')) {
+      throw new ForbiddenException('Only an owner can grant or change the owner role');
+    }
 
     if (member.role === 'OWNER' && dto.role !== 'OWNER') {
       const owners = await this.prisma.workspaceMember.count({
@@ -291,6 +380,17 @@ export class WorkspacesService {
     });
     return { success: true };
   }
+}
+
+/** BigInt columns cannot be JSON-serialized. */
+function serializeWorkspace<T extends { storageUsedBytes: bigint; aiTokensUsedMonth: bigint }>(
+  workspace: T,
+) {
+  return {
+    ...workspace,
+    storageUsedBytes: workspace.storageUsedBytes.toString(),
+    aiTokensUsedMonth: workspace.aiTokensUsedMonth.toString(),
+  };
 }
 
 function readAiProfile(settings: unknown) {

@@ -117,9 +117,10 @@ export class ProjectsController {
   updateTask(
     @Param('workspaceId') workspaceId: string,
     @Param('taskId') taskId: string,
+    @CurrentUser() user: AuthUser,
     @Body() dto: UpdateTaskDto,
   ) {
-    return this.projects.updateTask(workspaceId, taskId, dto);
+    return this.projects.updateTask(workspaceId, taskId, user.id, dto);
   }
 
   @Delete('tasks/:taskId')

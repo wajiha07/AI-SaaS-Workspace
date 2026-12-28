@@ -53,6 +53,28 @@ export class EmailService {
     return { id: data.id, mode: 'resend' };
   }
 
+  get configured(): boolean {
+    return Boolean(this.config.get<string>('resend.apiKey'));
+  }
+
+  inviteEmail(input: { link: string; workspaceName: string; inviterName: string }) {
+    const workspace = escapeHtml(input.workspaceName);
+    const inviter = escapeHtml(input.inviterName);
+    return {
+      subject: `${input.inviterName} invited you to ${input.workspaceName}`,
+      html: `<p>${inviter} invited you to join <strong>${workspace}</strong> on AI Workspace Pro.</p><p><a href="${input.link}">Accept invite</a></p><p>This link expires in 7 days.</p>`,
+      text: `${input.inviterName} invited you to join ${input.workspaceName}. Accept: ${input.link}`,
+    };
+  }
+
+  notificationEmail(input: { title: string; body?: string; link: string }) {
+    return {
+      subject: input.title,
+      html: `<p><strong>${escapeHtml(input.title)}</strong></p>${input.body ? `<p>${escapeHtml(input.body)}</p>` : ''}<p><a href="${input.link}">Open AI Workspace Pro</a></p>`,
+      text: [input.title, input.body, input.link].filter(Boolean).join('\n\n'),
+    };
+  }
+
   verificationEmail(appUrl: string, token: string) {
     const link = `${appUrl}/verify-email?token=${token}`;
     return {
@@ -70,4 +92,12 @@ export class EmailService {
       text: `Reset your password: ${link}`,
     };
   }
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }

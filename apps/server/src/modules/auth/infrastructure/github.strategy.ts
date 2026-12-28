@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
 import { OAuthProvider } from '@prisma/client';
@@ -18,6 +18,7 @@ export class GitHubStrategy extends PassportStrategy(Strategy, 'github') {
       clientSecret,
       callbackURL,
       scope: ['user:email'],
+      allRawEmails: true,
     });
   }
 
@@ -27,12 +28,17 @@ export class GitHubStrategy extends PassportStrategy(Strategy, 'github') {
     profile: Profile,
     done: (err: Error | null, user?: unknown) => void,
   ) {
-    const email =
-      profile.emails?.[0]?.value ||
-      (profile.username ? `${profile.username}@users.noreply.github.com` : undefined);
+    // Accounts are linked by email, so only an address GitHub has verified is safe to use.
+    const emails = (profile.emails ?? []) as Array<{
+      value: string;
+      primary?: boolean;
+      verified?: boolean;
+    }>;
+    const verified = emails.filter((e) => e.verified);
+    const email = (verified.find((e) => e.primary) ?? verified[0])?.value;
 
     if (!email) {
-      return done(new Error('GitHub account has no email'));
+      return done(new UnauthorizedException('GitHub account has no verified email'));
     }
 
     done(null, {

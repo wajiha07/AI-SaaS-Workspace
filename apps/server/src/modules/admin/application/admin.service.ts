@@ -5,6 +5,10 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
+import {
+  currentPeriodStart,
+  tokensUsedThisPeriod,
+} from '../../../common/utils/usage-period.util';
 import { offsetMeta } from '../../../common/dto/pagination.dto';
 import type {
   CreateAnnouncementDto,
@@ -40,7 +44,7 @@ export class AdminService {
       this.prisma.document.count({ where: { deletedAt: null } }),
       this.prisma.workspace.aggregate({
         _sum: { aiTokensUsedMonth: true },
-        where: { deletedAt: null },
+        where: { deletedAt: null, usagePeriodStart: { gte: currentPeriodStart() } },
       }),
       this.prisma.subscription.groupBy({
         by: ['plan'],
@@ -224,6 +228,7 @@ export class AdminService {
           slug: true,
           planOverride: true,
           aiTokensUsedMonth: true,
+          usagePeriodStart: true,
           storageUsedBytes: true,
           createdAt: true,
           owner: { select: { id: true, email: true, name: true } },
@@ -239,7 +244,7 @@ export class AdminService {
     return {
       items: items.map((w) => ({
         ...w,
-        aiTokensUsedMonth: w.aiTokensUsedMonth.toString(),
+        aiTokensUsedMonth: tokensUsedThisPeriod(w).toString(),
         storageUsedBytes: w.storageUsedBytes.toString(),
         effectivePlan: w.planOverride ?? w.subscription?.plan ?? 'FREE',
       })),
@@ -416,7 +421,7 @@ export class AdminService {
   async analytics() {
     const dash = await this.dashboard();
     const usageTop = await this.prisma.workspace.findMany({
-      where: { deletedAt: null },
+      where: { deletedAt: null, usagePeriodStart: { gte: currentPeriodStart() } },
       orderBy: { aiTokensUsedMonth: 'desc' },
       take: 10,
       select: {

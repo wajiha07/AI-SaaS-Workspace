@@ -25,11 +25,13 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
         if (cancelled) return;
         useAuthStore.getState().setUser(me);
 
-        if (!useAuthStore.getState().workspace) {
-          const list = await workspaceApi.list();
-          if (cancelled) return;
-          if (list[0]) useAuthStore.getState().setWorkspace(list[0]);
-        }
+        // The stored copy may be stale: role or plan changed, or the user was removed.
+        const list = await workspaceApi.list();
+        if (cancelled) return;
+        const current = useAuthStore.getState().workspace;
+        useAuthStore
+          .getState()
+          .setWorkspace(list.find((w) => w.id === current?.id) ?? list[0] ?? null);
         setReady(true);
       } catch {
         useAuthStore.getState().clear();

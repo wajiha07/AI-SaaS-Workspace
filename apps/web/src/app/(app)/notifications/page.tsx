@@ -1,12 +1,15 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useRouter } from 'next/navigation';
 import { Bell } from 'lucide-react';
 import { Button, Skeleton, cn } from '@ai-workspace/ui';
-import { notificationApi } from '@/lib/api';
+import { notificationApi, workspaceApi } from '@/lib/api';
+import { useAuthStore } from '@/stores/auth-store';
 
 export default function NotificationsPage() {
   const qc = useQueryClient();
+  const router = useRouter();
 
   const list = useQuery({
     queryKey: ['notifications'],
@@ -28,6 +31,19 @@ export default function NotificationsPage() {
       void qc.invalidateQueries({ queryKey: ['notifications-unread'] });
     },
   });
+
+  async function open(item: NonNullable<typeof list.data>['items'][number]) {
+    if (!item.readAt) markOne.mutate(item.id);
+    const href = item.data?.href;
+    if (!href) return;
+    const { workspace, setWorkspace } = useAuthStore.getState();
+    if (item.workspaceId && item.workspaceId !== workspace?.id) {
+      const target = (await workspaceApi.list()).find((w) => w.id === item.workspaceId);
+      if (!target) return; // no longer a member
+      setWorkspace(target);
+    }
+    router.push(href);
+  }
 
   const items = list.data?.items ?? [];
   const unread = items.filter((item) => !item.readAt).length;
@@ -59,9 +75,7 @@ export default function NotificationsPage() {
             <button
               key={item.id}
               type="button"
-              onClick={() => {
-                if (!item.readAt) markOne.mutate(item.id);
-              }}
+              onClick={() => void open(item)}
               className={cn(
                 'block w-full rounded-xl border px-4 py-3 text-left',
                 item.readAt

@@ -6,6 +6,11 @@ import {
 import { PLAN_LIMITS, type PlanTier } from '@ai-workspace/shared';
 import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { effectivePlan } from '../../../common/plan/effective-plan.util';
+import {
+  currentPeriodStart,
+  tokensUsedThisPeriod,
+} from '../../../common/utils/usage-period.util';
 
 @Injectable()
 export class AiUsageService {
@@ -18,11 +23,9 @@ export class AiUsageService {
     });
     if (!workspace) throw new NotFoundException('Workspace not found');
 
-    const plan = (workspace.planOverride ??
-      workspace.subscription?.plan ??
-      'FREE') as PlanTier;
+    const plan = effectivePlan(workspace);
     const limit = PLAN_LIMITS[plan].aiTokensPerMonth;
-    const used = Number(workspace.aiTokensUsedMonth);
+    const used = Number(tokensUsedThisPeriod(workspace));
 
     if (Number.isFinite(limit) && used >= limit) {
       throw new ForbiddenException(
@@ -41,10 +44,15 @@ export class AiUsageService {
     if (totalTokens <= 0) return;
 
     const now = new Date();
-    const periodStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const periodStart = currentPeriodStart(now);
     const periodEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
 
     await this.prisma.$transaction([
+      // First usage in a new month: reset the counter before incrementing.
+      this.prisma.workspace.updateMany({
+        where: { id: workspaceId, usagePeriodStart: { lt: periodStart } },
+        data: { aiTokensUsedMonth: 0, usagePeriodStart: periodStart },
+      }),
       this.prisma.workspace.update({
         where: { id: workspaceId },
         data: { aiTokensUsedMonth: { increment: totalTokens } },

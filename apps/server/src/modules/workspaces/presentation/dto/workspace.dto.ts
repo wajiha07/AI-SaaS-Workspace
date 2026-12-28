@@ -1,4 +1,4 @@
-import { IsEmail, IsOptional, IsString, MaxLength, MinLength, Matches } from 'class-validator';
+import { IsEmail, IsIn, IsOptional, IsString, MaxLength, MinLength, Matches } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class CreateWorkspaceDto {
@@ -57,12 +57,19 @@ export class InviteMemberDto {
   email!: string;
 
   @ApiProperty({ enum: ['MANAGER', 'MEMBER', 'GUEST'] })
-  @IsString()
+  @IsIn(['MANAGER', 'MEMBER', 'GUEST'])
   role!: 'MANAGER' | 'MEMBER' | 'GUEST';
 }
 
 export class UpdateMemberRoleDto {
   @ApiProperty({ enum: ['OWNER', 'MANAGER', 'MEMBER', 'GUEST'] })
-  @IsString()
+  @IsIn(['OWNER', 'MANAGER', 'MEMBER', 'GUEST'])
   role!: 'OWNER' | 'MANAGER' | 'MEMBER' | 'GUEST';
+}
+
+export class AcceptInviteDto {
+  @ApiProperty()
+  @IsString()
+  @MinLength(1)
+  token!: string;
 }

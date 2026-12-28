@@ -1,4 +1,4 @@
-import { apiClient } from '@/lib/api-client';
+import { API_URL, ApiError, apiClient } from '@/lib/api-client';
 import type { PublicUser, WorkspaceSummary } from '@ai-workspace/shared';
 
 export interface AuthResponse {
@@ -52,6 +52,48 @@ export const authApi = {
       skipAuth: true,
     }),
 
+  refresh: () =>
+    apiClient<AuthResponse>('/auth/refresh', { method: 'POST', body: {}, skipAuth: true }),
+
+  providers: () =>
+    apiClient<{ google: boolean; github: boolean }>('/auth/providers', { skipAuth: true }),
+
+  sendVerification: () =>
+    apiClient<{ success: boolean; devToken?: string }>('/auth/verify-email/send', {
+      method: 'POST',
+    }),
+
+  verifyEmail: (token: string) =>
+    apiClient<{ success: boolean }>('/auth/verify-email', {
+      method: 'POST',
+      body: { token },
+      skipAuth: true,
+    }),
+
+  setup2fa: () =>
+    apiClient<{ secret: string; qrCodeDataUrl: string }>('/auth/2fa/setup', { method: 'POST' }),
+
+  enable2fa: (code: string) =>
+    apiClient<{ success: boolean }>('/auth/2fa/enable', { method: 'POST', body: { code } }),
+
+  disable2fa: (code: string) =>
+    apiClient<{ success: boolean }>('/auth/2fa/disable', { method: 'POST', body: { code } }),
+
+  sessions: () =>
+    apiClient<
+      Array<{
+        id: string;
+        current: boolean;
+        ipAddress: string | null;
+        userAgent: string | null;
+        createdAt: string;
+      }>
+    >('/auth/sessions'),
+
+  revokeSession: (id: string) => apiClient(`/auth/sessions/${id}`, { method: 'DELETE' }),
+
+  logoutAll: () => apiClient('/auth/logout-all', { method: 'POST' }),
+
   logout: () => apiClient<{ success: boolean }>('/auth/logout', { method: 'POST' }),
 };
 
@@ -61,7 +103,7 @@ export const workspaceApi = {
     apiClient<WorkspaceSummary>('/workspaces', { method: 'POST', body: { name, slug } }),
   get: (id: string) => apiClient<Record<string, unknown>>(`/workspaces/${id}`),
   invite: (workspaceId: string, email: string, role = 'MEMBER') =>
-    apiClient<{ id: string; email: string; inviteToken?: string }>(
+    apiClient<{ id: string; email: string; emailSent: boolean; inviteUrl?: string }>(
       `/workspaces/${workspaceId}/invites`,
       { method: 'POST', body: { email, role } },
     ),
@@ -415,6 +457,8 @@ export const notificationApi = {
         type: string;
         readAt: string | null;
         createdAt: string;
+        workspaceId: string | null;
+        data: { href?: string } | null;
       }>;
     }>('/notifications?pageSize=50'),
   unreadCount: () => apiClient<{ count: number }>('/notifications/unread-count'),
@@ -431,6 +475,22 @@ export const notificationApi = {
   markAllRead: () => apiClient('/notifications/read-all', { method: 'PATCH' }),
   markRead: (id: string) => apiClient(`/notifications/${id}/read`, { method: 'PATCH' }),
 };
+
+/** The API returns a relative URL when files are stored on its own disk. */
+function storageUrl(url: string): string {
+  return url.startsWith('/') ? `${API_URL}${url}` : url;
+}
+
+/** Browsers leave `type` empty for extensions they do not know, such as .md. */
+function mimeTypeOf(file: File): string {
+  const byExtension: Record<string, string> = {
+    md: 'text/markdown',
+    csv: 'text/csv',
+    txt: 'text/plain',
+  };
+  const extension = file.name.split('.').pop()?.toLowerCase() ?? '';
+  return byExtension[extension] ?? file.type;
+}
 
 export const documentApi = {
   list: (workspaceId: string) =>
@@ -452,13 +512,52 @@ export const documentApi = {
       title: string;
       fileName: string;
       status: string;
+      errorMessage: string | null;
+      mimeType: string;
       summary: string | null;
       keywords: string[];
       searchText: string | null;
       chunks: Array<{ id: string; chunkIndex: number; content: string }>;
     }>(`/workspaces/${workspaceId}/documents/${documentId}`),
-  index: (workspaceId: string, documentId: string, text: string, sync = true) =>
-    apiClient(`/workspaces/${workspaceId}/documents/${documentId}/index`, {
+  /** Uploads the file, creates the document, and resolves before any indexing. */
+  upload: async (workspaceId: string, file: File) => {
+    const mimeType = mimeTypeOf(file);
+    const target = await apiClient<{
+      uploadUrl: string;
+      storageKey: string;
+      headers: Record<string, string>;
+    }>(`/workspaces/${workspaceId}/documents/presign`, {
+      method: 'POST',
+      body: { fileName: file.name, mimeType, sizeBytes: file.size },
+    });
+
+    // Goes straight to storage: the signed URL is the credential, so no auth header.
+    const put = await fetch(storageUrl(target.uploadUrl), {
+      method: 'PUT',
+      headers: target.headers,
+      body: file,
+    });
+    if (!put.ok) throw new ApiError(put.status, null, 'Upload failed. Please try again.');
+
+    return apiClient<{ id: string; canExtractText: boolean }>(
+      `/workspaces/${workspaceId}/documents/confirm`,
+      {
+        method: 'POST',
+        body: { storageKey: target.storageKey, title: file.name, fileName: file.name, mimeType },
+      },
+    );
+  },
+  downloadUrl: async (workspaceId: string, documentId: string) => {
+    const { url } = await apiClient<{ url: string }>(
+      `/workspaces/${workspaceId}/documents/${documentId}/download`,
+    );
+    return storageUrl(url);
+  },
+  remove: (workspaceId: string, documentId: string) =>
+    apiClient(`/workspaces/${workspaceId}/documents/${documentId}`, { method: 'DELETE' }),
+  /** Without `text`, the server reads the uploaded file. */
+  index: (workspaceId: string, documentId: string, text?: string, sync = true) =>
+    apiClient<{ status: string; notice?: string }>(`/workspaces/${workspaceId}/documents/${documentId}/index`, {
       method: 'POST',
       body: { text, sync },
     }),
@@ -466,6 +565,7 @@ export const documentApi = {
     apiClient<{
       answer: string;
       model: string;
+      notice?: string;
       citations: Array<{ chunkIndex: number; excerpt: string }>;
     }>(`/workspaces/${workspaceId}/documents/${documentId}/ask`, {
       method: 'POST',
@@ -477,10 +577,41 @@ export const billingApi = {
   usage: (workspaceId: string) =>
     apiClient<{
       plan: string;
+      members: number;
+      projects: number;
+      limits: {
+        members: number | null;
+        projects: number | null;
+        aiTokensPerMonth: number | null;
+        storageBytes: number | null;
+      };
       storageUsedBytes: string;
       aiTokensUsedMonth: string;
       stripeConfigured?: boolean;
     }>(`/workspaces/${workspaceId}/billing/usage`),
+  invoices: (workspaceId: string) =>
+    apiClient<
+      Array<{
+        id: string;
+        number: string | null;
+        amountDueCents: number;
+        currency: string;
+        status: string;
+        hostedInvoiceUrl: string | null;
+        createdAt: string;
+      }>
+    >(`/workspaces/${workspaceId}/billing/invoices`),
+  payments: (workspaceId: string) =>
+    apiClient<
+      Array<{
+        id: string;
+        description: string | null;
+        amountCents: number;
+        currency: string;
+        status: string;
+        createdAt: string;
+      }>
+    >(`/workspaces/${workspaceId}/billing/payments`),
   checkout: (workspaceId: string, plan: 'PRO' | 'ENTERPRISE') =>
     apiClient<{ url: string | null; sessionId: string }>(
       `/workspaces/${workspaceId}/billing/checkout`,

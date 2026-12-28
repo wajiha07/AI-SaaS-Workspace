@@ -1,6 +1,8 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { PLAN_LIMITS, type PlanTier } from '@ai-workspace/shared';
+import { PLAN_LIMITS } from '@ai-workspace/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { effectivePlan } from '../../../common/plan/effective-plan.util';
+import { tokensUsedThisPeriod } from '../../../common/utils/usage-period.util';
 
 @Injectable()
 export class DashboardService {
@@ -13,9 +15,7 @@ export class DashboardService {
     });
     if (!workspace) throw new NotFoundException('Workspace not found');
 
-    const plan = (workspace.planOverride ??
-      workspace.subscription?.plan ??
-      'FREE') as PlanTier;
+    const plan = effectivePlan(workspace);
     const limits = PLAN_LIMITS[plan];
     const tokenLimit = Number.isFinite(limits.aiTokensPerMonth)
       ? limits.aiTokensPerMonth
@@ -178,7 +178,7 @@ export class DashboardService {
       tasksByStatus[row.status] = row._count._all;
     }
 
-    const aiTokensUsed = Number(workspace.aiTokensUsedMonth);
+    const aiTokensUsed = Number(tokensUsedThisPeriod(workspace));
     const storageUsed = Number(workspace.storageUsedBytes);
 
     return {

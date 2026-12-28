@@ -132,6 +132,23 @@ export class AuthRepository {
     await this.revokeAllUserSessions(userId);
   }
 
+  /**
+   * The OAuth provider proved ownership of an address nobody had verified here.
+   * Whoever set the existing password may not be that owner, so drop it.
+   */
+  async claimUnverifiedAccount(userId: string) {
+    await this.revokeAllUserSessions(userId);
+    return this.prisma.user.update({
+      where: { id: userId },
+      data: {
+        emailVerifiedAt: new Date(),
+        passwordHash: null,
+        twoFactorEnabled: false,
+        twoFactorSecret: null,
+      },
+    });
+  }
+
   setTwoFactorSecret(userId: string, secret: string) {
     return this.prisma.user.update({
       where: { id: userId },

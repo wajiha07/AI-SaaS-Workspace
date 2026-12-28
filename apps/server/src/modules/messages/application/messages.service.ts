@@ -57,9 +57,10 @@ export class MessagesService {
   async listMessages(
     workspaceId: string,
     channelId: string,
+    userId: string,
     opts: { cursor?: string; take?: number },
   ) {
-    await this.ensureChannel(workspaceId, channelId);
+    await this.ensureChannel(workspaceId, channelId, userId);
     const take = Math.min(Math.max(opts.take ?? 50, 1), 100);
     const items = await this.prisma.message.findMany({
       where: {
@@ -85,7 +86,7 @@ export class MessagesService {
     authorId: string,
     dto: { body: string; parentId?: string },
   ) {
-    await this.ensureChannel(workspaceId, channelId);
+    const channel = await this.ensureChannel(workspaceId, channelId, authorId);
     const message = await this.prisma.message.create({
       data: {
         workspaceId,
@@ -99,10 +100,19 @@ export class MessagesService {
       },
     });
 
-    this.realtime?.emitToWorkspace(workspaceId, 'message:created', {
-      channelId,
-      message,
-    });
+    if (channel.isPrivate) {
+      const members = await this.prisma.channelMember.findMany({
+        where: { channelId, user: { memberships: { some: { workspaceId } } } },
+        select: { userId: true },
+      });
+      this.realtime?.emitToUsers(
+        members.map((m) => m.userId),
+        'message:created',
+        { channelId, message },
+      );
+    } else {
+      this.realtime?.emitToWorkspace(workspaceId, 'message:created', { channelId, message });
+    }
 
     await this.activity.record({
       workspaceId,
@@ -143,9 +153,14 @@ export class MessagesService {
     return { success: true };
   }
 
-  private async ensureChannel(workspaceId: string, channelId: string) {
+  private async ensureChannel(workspaceId: string, channelId: string, userId: string) {
     const channel = await this.prisma.channel.findFirst({
-      where: { id: channelId, workspaceId, archivedAt: null },
+      where: {
+        id: channelId,
+        workspaceId,
+        archivedAt: null,
+        OR: [{ isPrivate: false }, { members: { some: { userId } } }],
+      },
     });
     if (!channel) throw new NotFoundException('Channel not found');
     return channel;

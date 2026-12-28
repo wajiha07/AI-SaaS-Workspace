@@ -6,7 +6,7 @@ import { useParams } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { Button, Input, Badge, Skeleton, Textarea, cn } from '@ai-workspace/ui';
 import { useAuthStore } from '@/stores/auth-store';
-import { projectApi } from '@/lib/api';
+import { projectApi, workspaceApi } from '@/lib/api';
 import { useRealtime } from '@/hooks/use-realtime';
 import { CalendarDays, Kanban, Timer } from 'lucide-react';
 
@@ -74,6 +74,20 @@ export default function ProjectBoardPage() {
     queryKey: ['time', workspace?.id, selectedTaskId],
     queryFn: () => projectApi.listTimeEntries(workspace!.id, selectedTaskId!),
     enabled: Boolean(workspace?.id && selectedTaskId),
+  });
+
+  const members = useQuery({
+    queryKey: ['members', workspace?.id],
+    queryFn: () => workspaceApi.members(workspace!.id),
+    enabled: Boolean(workspace?.id && selectedTaskId),
+  });
+
+  const assign = useMutation({
+    mutationFn: ({ taskId, assigneeId }: { taskId: string; assigneeId: string | null }) =>
+      projectApi.updateTask(workspace!.id, taskId, { assigneeId }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['project', workspace?.id, params.projectId] });
+    },
   });
 
   const createTask = useMutation({
@@ -388,6 +402,26 @@ export default function ProjectBoardPage() {
               </Button>
             </div>
             <p className="mt-1 text-xs text-muted-foreground">{selectedTask.status}</p>
+
+            <label className="mt-4 block text-xs font-medium uppercase text-muted-foreground">
+              Assignee
+              <select
+                className="mt-2 h-9 w-full rounded-md border border-border bg-background px-2 text-sm font-normal normal-case text-foreground"
+                value={selectedTask.assignee?.id ?? ''}
+                disabled={assign.isPending}
+                onChange={(e) =>
+                  assign.mutate({ taskId: selectedTask.id, assigneeId: e.target.value || null })
+                }
+              >
+                <option value="">Unassigned</option>
+                {(members.data ?? []).map((m) => (
+                  <option key={m.user.id} value={m.user.id}>
+                    {m.user.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {assign.error && <p className="mt-1 text-xs text-destructive">{assign.error.message}</p>}
 
             <div className="mt-4">
               <p className="text-xs font-medium uppercase text-muted-foreground">Labels</p>

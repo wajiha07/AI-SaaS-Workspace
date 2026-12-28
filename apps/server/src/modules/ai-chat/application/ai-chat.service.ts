@@ -112,7 +112,7 @@ export class AiChatService {
     ];
     return {
       title: chat.title,
-      filename: `${chat.title.replace(/[^\w\-]+/g, '-').slice(0, 60) || 'chat'}.md`,
+      filename: `${chat.title.replace(/[^\w-]+/g, '-').slice(0, 60) || 'chat'}.md`,
       markdown: lines.filter(Boolean).join('\n'),
       exportedAt: new Date().toISOString(),
     };

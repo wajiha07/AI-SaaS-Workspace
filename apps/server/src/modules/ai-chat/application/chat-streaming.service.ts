@@ -81,15 +81,18 @@ export class ChatStreamingService {
     }
   }
 
-  private async completeWithFallback(
+  /** Non-streaming completion that falls back to the mock when OpenAI is out of credits. */
+  async completeWithFallback(
     messages: AiChatMessage[],
     model: string,
+    maxTokens?: number,
   ): Promise<AiCompleteResult & { provider: string; notice?: string }> {
     const primary = this.provider();
     try {
       const result = await primary.completeChat({
         messages,
         model: primary.name === 'mock' ? 'mock-gpt' : model,
+        maxTokens,
       });
       return { ...result, provider: primary.name };
     } catch (err) {
@@ -120,7 +123,7 @@ export class ChatStreamingService {
       where: { id: chatId, workspaceId, ownerId, deletedAt: null },
       include: {
         messages: {
-          orderBy: { createdAt: 'asc' },
+          orderBy: { createdAt: 'desc' },
           take: 40,
         },
       },
@@ -141,7 +144,7 @@ export class ChatStreamingService {
     const messages = this.prompts.build({
       systemPrompt: chat.systemPrompt,
       workspaceInstructions: memory.instructions,
-      history: chat.messages.map((m) => ({ role: m.role, content: m.content })),
+      history: [...chat.messages].reverse().map((m) => ({ role: m.role, content: m.content })),
       userContent: dto.content,
     });
 
@@ -170,22 +173,25 @@ export class ChatStreamingService {
         }
       }
     } catch (err) {
-      const message = this.friendlyError(err);
-      this.logger.error(message);
-      if (full.trim()) {
-        const partial = await this.persistAssistant(chatId, full, usedModel, 'error', usage.completionTokens);
-        await this.touchChat(chatId, chat.title, dto.content);
-        emit({
-          type: 'done',
-          assistantMessageId: partial.id,
-          content: full,
-          model: usedModel,
-          usage,
-        });
+      if (!signal?.aborted) {
+        const message = this.friendlyError(err);
+        this.logger.error(message);
+        if (full.trim()) {
+          const partial = await this.persistAssistant(chatId, full, usedModel, 'error', usage.completionTokens);
+          await this.touchChat(chatId, chat.title, dto.content);
+          emit({
+            type: 'done',
+            assistantMessageId: partial.id,
+            content: full,
+            model: usedModel,
+            usage,
+          });
+        }
+        emit({ type: 'error', message });
+        return;
       }
-      emit({ type: 'error', message });
-      return;
     }
+    if (signal?.aborted) finishReason = 'cancelled';
 
     if (!usage.totalTokens) {
       usage = {
@@ -232,7 +238,7 @@ export class ChatStreamingService {
 
     const chat = await this.prisma.chat.findFirst({
       where: { id: chatId, workspaceId, ownerId, deletedAt: null },
-      include: { messages: { orderBy: { createdAt: 'asc' }, take: 40 } },
+      include: { messages: { orderBy: { createdAt: 'desc' }, take: 40 } },
     });
     if (!chat) throw new NotFoundException('Chat not found');
 
@@ -249,7 +255,7 @@ export class ChatStreamingService {
     const messages = this.prompts.build({
       systemPrompt: chat.systemPrompt,
       workspaceInstructions: memory.instructions,
-      history: chat.messages.map((m) => ({ role: m.role, content: m.content })),
+      history: [...chat.messages].reverse().map((m) => ({ role: m.role, content: m.content })),
       userContent: dto.content,
     });
 
@@ -347,15 +353,18 @@ export class ChatStreamingService {
 
     const idx = chat.messages.findIndex((m) => m.id === messageId);
     let userContent = '';
+    let userIdx = -1;
     for (let i = idx - 1; i >= 0; i--) {
       if (chat.messages[i]!.role === 'USER') {
         userContent = chat.messages[i]!.content;
+        userIdx = i;
         break;
       }
     }
     if (!userContent) throw new NotFoundException('Preceding user message not found');
 
-    const history = chat.messages.slice(0, idx).filter((m) => m.id !== messageId);
+    // The user turn itself is appended by the prompt builder.
+    const history = chat.messages.slice(0, userIdx);
 
     const memory = await this.workspaceMemory(workspaceId);
     const messages = this.prompts.build({
@@ -388,10 +397,17 @@ export class ChatStreamingService {
         }
       }
     } catch (err) {
-      const message = this.friendlyError(err);
-      this.logger.error(message);
-      emit({ type: 'error', message });
-      return;
+      if (!signal?.aborted) {
+        const message = this.friendlyError(err);
+        this.logger.error(message);
+        emit({ type: 'error', message });
+        return;
+      }
+    }
+    if (signal?.aborted) {
+      // Stopped before any output: keep the original reply.
+      if (!full.trim()) return;
+      finishReason = 'cancelled';
     }
 
     if (!usage.totalTokens) {
@@ -516,7 +532,7 @@ export class ChatStreamingService {
     };
   }
 
-  async askWorkspace(workspaceId: string, question: string) {
+  async askWorkspace(workspaceId: string, userId: string, question: string) {
     await this.usage.assertWithinQuota(workspaceId);
 
     const clip = (value: string | null | undefined) =>
@@ -575,7 +591,7 @@ export class ChatStreamingService {
       }
     };
 
-    absorb(toHits(await this.search.search(workspaceId, question, 5)));
+    absorb(toHits(await this.search.search(workspaceId, userId, question, 5)));
     if (sources.length < 4) {
       const words = question
         .split(/\s+/)
@@ -584,7 +600,7 @@ export class ChatStreamingService {
         .slice(0, 4);
       for (const word of words) {
         if (sources.length >= 12) break;
-        absorb(toHits(await this.search.search(workspaceId, word, 4)));
+        absorb(toHits(await this.search.search(workspaceId, userId, word, 4)));
       }
     }
 

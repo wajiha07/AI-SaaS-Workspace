@@ -86,10 +86,11 @@ export class MessagesController {
   listMessages(
     @Param('workspaceId') workspaceId: string,
     @Param('channelId') channelId: string,
+    @CurrentUser() user: AuthUser,
     @Query('cursor') cursor?: string,
     @Query('take') take?: string,
   ) {
-    return this.messages.listMessages(workspaceId, channelId, {
+    return this.messages.listMessages(workspaceId, channelId, user.id, {
       cursor,
       take: take ? Number(take) : 50,
     });

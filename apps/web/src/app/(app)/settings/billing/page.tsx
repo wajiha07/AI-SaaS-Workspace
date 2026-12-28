@@ -6,6 +6,18 @@ import { useAuthStore } from '@/stores/auth-store';
 import { billingApi } from '@/lib/api';
 import { ApiError } from '@/lib/api-client';
 
+function toMb(bytes: number) {
+  return Math.round((bytes / 1024 / 1024) * 10) / 10;
+}
+
+function ofLimit(used: number, limit: number | null | undefined) {
+  return `${used.toLocaleString()} of ${limit == null ? 'unlimited' : limit.toLocaleString()}`;
+}
+
+function money(cents: number, currency: string) {
+  return new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(cents / 100);
+}
+
 export default function BillingSettingsPage() {
   const workspace = useAuthStore((s) => s.workspace);
   const qc = useQueryClient();
@@ -14,6 +26,19 @@ export default function BillingSettingsPage() {
     queryKey: ['usage', workspace?.id],
     queryFn: () => billingApi.usage(workspace!.id),
     enabled: Boolean(workspace?.id),
+  });
+
+  // Only owners may see billing history.
+  const isOwner = workspace?.role === 'OWNER';
+  const invoices = useQuery({
+    queryKey: ['invoices', workspace?.id],
+    queryFn: () => billingApi.invoices(workspace!.id),
+    enabled: Boolean(workspace?.id && isOwner),
+  });
+  const payments = useQuery({
+    queryKey: ['payments', workspace?.id],
+    queryFn: () => billingApi.payments(workspace!.id),
+    enabled: Boolean(workspace?.id && isOwner),
   });
 
   const checkout = useMutation({
@@ -50,12 +75,29 @@ export default function BillingSettingsPage() {
               <dd className="font-medium">{usage.data?.plan}</dd>
             </div>
             <div className="flex justify-between">
-              <dt className="text-muted-foreground">AI tokens used</dt>
-              <dd>{usage.data?.aiTokensUsedMonth}</dd>
+              <dt className="text-muted-foreground">AI tokens this month</dt>
+              <dd>
+                {ofLimit(Number(usage.data?.aiTokensUsedMonth ?? 0), usage.data?.limits.aiTokensPerMonth)}
+              </dd>
             </div>
             <div className="flex justify-between">
-              <dt className="text-muted-foreground">Storage used (bytes)</dt>
-              <dd>{usage.data?.storageUsedBytes}</dd>
+              <dt className="text-muted-foreground">Storage (MB)</dt>
+              <dd>
+                {ofLimit(
+                  toMb(Number(usage.data?.storageUsedBytes ?? 0)),
+                  usage.data?.limits.storageBytes == null
+                    ? null
+                    : toMb(usage.data.limits.storageBytes),
+                )}
+              </dd>
+            </div>
+            <div className="flex justify-between">
+              <dt className="text-muted-foreground">Members</dt>
+              <dd>{ofLimit(usage.data?.members ?? 0, usage.data?.limits.members)}</dd>
+            </div>
+            <div className="flex justify-between">
+              <dt className="text-muted-foreground">Projects</dt>
+              <dd>{ofLimit(usage.data?.projects ?? 0, usage.data?.limits.projects)}</dd>
             </div>
             <div className="flex justify-between">
               <dt className="text-muted-foreground">Stripe</dt>
@@ -102,6 +144,56 @@ export default function BillingSettingsPage() {
           POST /api/v1/webhooks/stripe
         </p>
       </div>
+
+      {isOwner && (
+        <div className="rounded-xl border border-border/70 bg-card/70 p-6 shadow-soft">
+          <h3 className="text-sm font-medium">Invoices</h3>
+          <ul className="mt-3 space-y-2 text-sm">
+            {(invoices.data ?? []).map((i) => (
+              <li key={i.id} className="flex justify-between gap-3">
+                <span>
+                  {i.hostedInvoiceUrl ? (
+                    <a href={i.hostedInvoiceUrl} target="_blank" rel="noreferrer" className="underline">
+                      {i.number ?? 'Invoice'}
+                    </a>
+                  ) : (
+                    (i.number ?? 'Invoice')
+                  )}{' '}
+                  <span className="text-muted-foreground">
+                    {new Date(i.createdAt).toLocaleDateString()}
+                  </span>
+                </span>
+                <span>
+                  {money(i.amountDueCents, i.currency)} · {i.status}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {invoices.data?.length === 0 && (
+            <p className="mt-3 text-sm text-muted-foreground">No invoices yet</p>
+          )}
+
+          <h3 className="mt-6 text-sm font-medium">Payments</h3>
+          <ul className="mt-3 space-y-2 text-sm">
+            {(payments.data ?? []).map((p) => (
+              <li key={p.id} className="flex justify-between gap-3">
+                <span>
+                  {p.description}{' '}
+                  <span className="text-muted-foreground">
+                    {new Date(p.createdAt).toLocaleDateString()}
+                  </span>
+                </span>
+                <span>
+                  {money(p.amountCents, p.currency)} · {p.status}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {payments.data?.length === 0 && (
+            <p className="mt-3 text-sm text-muted-foreground">No payments yet</p>
+          )}
+        </div>
+      )}
     </div>
   );
 }

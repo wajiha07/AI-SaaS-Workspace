@@ -7,15 +7,13 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { registerSchema, type RegisterInput } from '@ai-workspace/shared';
 import { Button, Input, Label } from '@ai-workspace/ui';
-import { authApi, workspaceApi } from '@/lib/api';
-import { useAuthStore } from '@/stores/auth-store';
+import { authApi } from '@/lib/api';
+import { safeNext, startSession } from '@/lib/session';
 import { ApiError } from '@/lib/api-client';
 import { motion } from 'framer-motion';
 
 export default function RegisterPage() {
   const router = useRouter();
-  const setSession = useAuthStore((s) => s.setSession);
-  const setWorkspace = useAuthStore((s) => s.setWorkspace);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -29,15 +27,8 @@ export default function RegisterPage() {
     setLoading(true);
     try {
       const res = await authApi.register(values.name, values.email, values.password);
-      setSession(res.accessToken, res.user);
-      try {
-        const ws = await workspaceApi.create(`${values.name.split(' ')[0]}'s Workspace`);
-        setWorkspace(ws);
-      } catch {
-        const list = await workspaceApi.list();
-        if (list[0]) setWorkspace(list[0]);
-      }
-      router.replace('/dashboard');
+      await startSession(res.accessToken, res.user);
+      router.replace(safeNext(new URLSearchParams(window.location.search).get('next')));
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Registration failed');
     } finally {

@@ -1,0 +1,434 @@
+import type { INestApplication } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import { randomUUID } from 'node:crypto';
+import { rmSync } from 'node:fs';
+import type { AddressInfo } from 'node:net';
+import { authenticator } from 'otplib';
+import Stripe from 'stripe';
+import { AppModule } from '../../src/app.module';
+import { configureApp } from '../../src/app.setup';
+import { PrismaService } from '../../src/prisma/prisma.service';
+
+type Json = any; // eslint-disable-line @typescript-eslint/no-explicit-any
+type User = { id: string; email: string; token: string; cookie: string };
+
+let app: INestApplication;
+let prisma: PrismaService;
+let base: string;
+
+async function call(method: string, path: string, body?: unknown, token?: string) {
+  const res = await fetch(`${base}${path}`, {
+    method,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await res.text();
+  let json: Json = null;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    /* not JSON (SSE, 204) */
+  }
+  return { status: res.status, json, text, headers: res.headers };
+}
+
+/** Straight to the database: the register endpoint is rate limited. */
+async function createUser(name: string): Promise<User> {
+  const bcrypt = await import('bcrypt');
+  const email = `${name}-${randomUUID()}@example.com`;
+  const user = await prisma.user.create({
+    data: { email, name, passwordHash: await bcrypt.hash('Password123!', 4) },
+  });
+  const { JwtService } = await import('@nestjs/jwt');
+  const token = await new JwtService().signAsync(
+    { sub: user.id, email },
+    { secret: process.env.JWT_ACCESS_SECRET, expiresIn: '15m' },
+  );
+  return { id: user.id, email, token, cookie: '' };
+}
+
+async function createWorkspace(owner: User) {
+  const res = await call('POST', '/workspaces', { name: 'E2E' }, owner.token);
+  expect(res.status).toBe(201);
+  return res.json.id as string;
+}
+
+async function join(workspaceId: string, owner: User, member: User, role = 'MEMBER') {
+  const invite = await call(
+    'POST',
+    `/workspaces/${workspaceId}/invites`,
+    { email: member.email, role },
+    owner.token,
+  );
+  expect(invite.status).toBe(201);
+  const token = new URL(invite.json.inviteUrl).searchParams.get('token');
+  return call('POST', '/workspaces/invites/accept', { token }, member.token);
+}
+
+async function notificationsFor(user: User): Promise<Json[]> {
+  return (await call('GET', '/notifications', undefined, user.token)).json.items;
+}
+
+/** Task and comment notifications are sent after the response. */
+async function waitForNotification(user: User, type: string) {
+  for (let i = 0; i < 40; i++) {
+    const found = (await notificationsFor(user)).find((n) => n.type === type);
+    if (found) return found;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  throw new Error(`No ${type} notification arrived`);
+}
+
+async function upload(workspaceId: string, token: string, file: Buffer, mimeType: string, fileName: string) {
+  const presign = await call(
+    'POST',
+    `/workspaces/${workspaceId}/documents/presign`,
+    { fileName, mimeType, sizeBytes: file.length },
+    token,
+  );
+  expect(presign.status).toBe(201);
+  const put = await fetch(`${base}${presign.json.uploadUrl}`, {
+    method: 'PUT',
+    headers: presign.json.headers,
+    body: new Uint8Array(file),
+  });
+  expect(put.status).toBe(204);
+  return call(
+    'POST',
+    `/workspaces/${workspaceId}/documents/confirm`,
+    { storageKey: presign.json.storageKey, title: fileName, fileName, mimeType },
+    token,
+  );
+}
+
+beforeAll(async () => {
+  app = await NestFactory.create(AppModule, { rawBody: true, logger: ['error'] });
+  configureApp(app);
+  await app.listen(0);
+  base = `http://127.0.0.1:${(app.getHttpServer().address() as AddressInfo).port}/api/v1`;
+  prisma = app.get(PrismaService);
+});
+
+afterAll(async () => {
+  await app?.close();
+  rmSync(process.env.UPLOAD_DIR!, { recursive: true, force: true });
+});
+
+describe('auth', () => {
+  it('registers, refreshes from the cookie, and marks the current session', async () => {
+    const email = `reg-${randomUUID()}@example.com`;
+    const reg = await call('POST', '/auth/register', { name: 'Reg', email, password: 'Password123!' });
+    expect(reg.status).toBe(201);
+    const cookie = reg.headers.get('set-cookie')!.split(';')[0]!;
+
+    const refresh = await fetch(`${base}/auth/refresh`, {
+      method: 'POST',
+      headers: { cookie, 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    expect(refresh.status).toBe(201);
+    const next = refresh.headers.get('set-cookie')!.split(';')[0]!;
+    const { accessToken } = (await refresh.json()) as Json;
+
+    const sessions = (await fetch(`${base}/auth/sessions`, {
+      headers: { cookie: next, Authorization: `Bearer ${accessToken}` },
+    }).then((r) => r.json())) as Json[];
+    expect(sessions.map((s) => s.current)).toEqual([true]);
+  });
+
+  it('requires the 2FA code, and the challenge token is not an access token', async () => {
+    const user = await createUser('twofa');
+    const setup = await call('POST', '/auth/2fa/setup', undefined, user.token);
+    const code = () => authenticator.generate(setup.json.secret);
+    expect((await call('POST', '/auth/2fa/enable', { code: code() }, user.token)).status).toBe(201);
+    // Running setup again must not switch 2FA off.
+    expect((await call('POST', '/auth/2fa/setup', undefined, user.token)).status).toBe(400);
+
+    const login = await call('POST', '/auth/login', { email: user.email, password: 'Password123!' });
+    expect(login.json.requires2fa).toBe(true);
+    expect((await call('GET', '/auth/me', undefined, login.json.challengeToken)).status).toBe(401);
+    const done = await call('POST', '/auth/2fa/challenge', {
+      challengeToken: login.json.challengeToken,
+      code: code(),
+    });
+    expect(done.json.accessToken).toBeTruthy();
+  });
+
+  it('verifies an email once', async () => {
+    const user = await createUser('verify');
+    const sent = await call('POST', '/auth/verify-email/send', undefined, user.token);
+    const token = sent.json.devToken;
+    expect((await call('POST', '/auth/verify-email', { token })).status).toBe(201);
+    expect((await call('GET', '/auth/me', undefined, user.token)).json.emailVerified).toBe(true);
+    expect((await call('POST', '/auth/verify-email', { token })).status).toBe(400);
+  });
+
+  it('reports which OAuth providers are configured', async () => {
+    expect((await call('GET', '/auth/providers')).json).toEqual({ google: false, github: false });
+  });
+});
+
+describe('workspaces', () => {
+  it('invites, notifies both sides, and enforces the FREE member limit', async () => {
+    const [owner, a, b, c] = await Promise.all(['owner', 'a', 'b', 'c'].map(createUser));
+    const ws = await createWorkspace(owner!);
+
+    expect((await join(ws, owner!, a!)).json.role).toBe('MEMBER');
+    expect((await notificationsFor(a!))[0]).toMatchObject({ type: 'INVITE' });
+    expect((await notificationsFor(owner!))[0].title).toContain(a!.email);
+
+    expect((await join(ws, owner!, b!)).status).toBe(201);
+    const fourth = await call('POST', `/workspaces/${ws}/invites`, { email: c!.email, role: 'MEMBER' }, owner!.token);
+    expect(fourth.status).toBe(403);
+    expect(fourth.json.detail).toContain('3 members');
+  });
+
+  it('keeps an invite bound to its email and to the latest link', async () => {
+    const [owner, invitee, other] = await Promise.all(['owner', 'invitee', 'other'].map(createUser));
+    const ws = await createWorkspace(owner!);
+    const send = () =>
+      call('POST', `/workspaces/${ws}/invites`, { email: invitee!.email, role: 'MEMBER' }, owner!.token);
+    const tokenOf = (r: Json) => new URL(r.json.inviteUrl).searchParams.get('token');
+    const first = tokenOf(await send());
+    const second = tokenOf(await send());
+    const accept = (token: string | null, user: User) =>
+      call('POST', '/workspaces/invites/accept', { token }, user.token);
+    expect((await accept(first, invitee!)).status).toBe(404);
+    expect((await accept(second, other!)).status).toBe(403);
+    expect((await accept(second, invitee!)).status).toBe(201);
+  });
+
+  it('limits FREE users to one workspace and five projects', async () => {
+    const owner = await createUser('limits');
+    const ws = await createWorkspace(owner);
+    expect((await call('POST', '/workspaces', { name: 'Second' }, owner.token)).status).toBe(403);
+    for (let i = 0; i < 5; i++) {
+      expect((await call('POST', `/workspaces/${ws}/projects`, { name: `P${i}` }, owner.token)).status).toBe(201);
+    }
+    expect((await call('POST', `/workspaces/${ws}/projects`, { name: 'P6' }, owner.token)).status).toBe(403);
+  });
+});
+
+describe('tasks', () => {
+  it('notifies the assignee and commenters, and rejects outsiders', async () => {
+    const [owner, member, outsider] = await Promise.all(['owner', 'member', 'outsider'].map(createUser));
+    const ws = await createWorkspace(owner!);
+    await join(ws, owner!, member!);
+    const project = await call('POST', `/workspaces/${ws}/projects`, { name: 'P' }, owner!.token);
+    const task = await call('POST', `/workspaces/${ws}/projects/${project.json.id}/tasks`, { title: 'Ship' }, owner!.token);
+    const url = `/workspaces/${ws}/tasks/${task.json.id}`;
+
+    expect((await call('PATCH', url, { assigneeId: outsider!.id }, owner!.token)).status).toBe(400);
+    expect((await call('PATCH', url, { assigneeId: member!.id }, owner!.token)).status).toBe(200);
+    expect(await waitForNotification(member!, 'TASK')).toMatchObject({
+      data: { href: `/projects/${project.json.id}` },
+    });
+
+    await call('POST', `${url}/comments`, { body: 'Done soon' }, member!.token);
+    expect((await waitForNotification(owner!, 'COMMENT')).body).toBe('Done soon');
+  });
+});
+
+describe('documents', () => {
+  it('uploads, indexes, downloads, and frees storage on delete', async () => {
+    const owner = await createUser('docs');
+    const ws = await createWorkspace(owner);
+    const file = Buffer.from('Quarterly revenue grew strongly. '.repeat(20));
+    const doc = await upload(ws, owner.token, file, 'text/plain', '../../my report.txt');
+    expect(doc.status).toBe(201);
+    expect(doc.json).toMatchObject({ sizeBytes: String(file.length), canExtractText: true });
+
+    const docUrl = `/workspaces/${ws}/documents/${doc.json.id}`;
+    const indexed = await call('POST', `${docUrl}/index`, {}, owner.token);
+    expect(indexed.json).toMatchObject({ status: 'READY', chunkCount: 1 });
+    expect(indexed.json.keywords).toContain('revenue');
+
+    const link = await call('GET', `${docUrl}/download`, undefined, owner.token);
+    const downloaded = await fetch(`${base}${link.json.url}`);
+    expect(downloaded.headers.get('content-disposition')).toContain('attachment');
+    expect(Buffer.from(await downloaded.arrayBuffer()).equals(file)).toBe(true);
+
+    const used = async () => (await call('GET', `/workspaces/${ws}/billing/usage`, undefined, owner.token)).json.storageUsedBytes;
+    expect(await used()).toBe(String(file.length));
+    expect((await call('DELETE', docUrl, undefined, owner.token)).status).toBe(200);
+    expect(await used()).toBe('0');
+    expect((await fetch(`${base}${link.json.url}`)).status).toBe(404);
+  });
+
+  it('reads PDF text, and marks unreadable files as failed', async () => {
+    const owner = await createUser('pdf');
+    const ws = await createWorkspace(owner);
+    const pdf = await upload(ws, owner.token, tinyPdf('Hello from a PDF'), 'application/pdf', 'a.pdf');
+    await call('POST', `/workspaces/${ws}/documents/${pdf.json.id}/index`, {}, owner.token);
+    const got = await call('GET', `/workspaces/${ws}/documents/${pdf.json.id}`, undefined, owner.token);
+    expect(got.json.searchText).toContain('Hello from a PDF');
+
+    const bad = await upload(ws, owner.token, Buffer.from('not a pdf'), 'application/pdf', 'b.pdf');
+    expect((await call('POST', `/workspaces/${ws}/documents/${bad.json.id}/index`, {}, owner.token)).status).toBe(400);
+    const list = await call('GET', `/workspaces/${ws}/documents`, undefined, owner.token);
+    expect(list.json.find((d: Json) => d.id === bad.json.id).status).toBe('FAILED');
+  });
+
+  it('rejects bad uploads', async () => {
+    const [owner, other] = await Promise.all(['owner', 'other'].map(createUser));
+    const [ws, otherWs] = await Promise.all([createWorkspace(owner!), createWorkspace(other!)]);
+    const presign = (body: object) =>
+      call('POST', `/workspaces/${ws}/documents/presign`, body, owner!.token);
+
+    expect((await presign({ fileName: 'x.html', mimeType: 'text/html', sizeBytes: 5 })).status).toBe(400);
+
+    const target = await presign({ fileName: 'x.txt', mimeType: 'text/plain', sizeBytes: 5 });
+    const put = (body: string) => fetch(`${base}${target.json.uploadUrl}`, { method: 'PUT', body });
+    expect((await put('too large')).status).toBe(400);
+    const confirm = (workspaceId: string, user: User, storageKey = target.json.storageKey) =>
+      call(
+        'POST',
+        `/workspaces/${workspaceId}/documents/confirm`,
+        { storageKey, title: 'x', fileName: 'x.txt', mimeType: 'text/plain' },
+        user.token,
+      );
+    expect((await confirm(ws, owner!)).status).toBe(400); // nothing stored yet
+    expect((await put('12345')).status).toBe(204);
+    expect((await confirm(otherWs, other!)).status).toBe(400); // another tenant's file
+    expect((await confirm(ws, owner!, `workspaces/${ws}/documents/../../../etc/passwd`)).status).toBe(400);
+    expect((await confirm(ws, owner!)).status).toBe(201);
+    expect((await confirm(ws, owner!)).status).toBe(409);
+
+    // An upload token is not an access token.
+    const uploadToken = new URL(target.json.uploadUrl, base).searchParams.get('token')!;
+    expect((await call('GET', '/auth/me', undefined, uploadToken)).status).toBe(401);
+  });
+
+  it('enforces the storage limit', async () => {
+    const owner = await createUser('storage');
+    const ws = await createWorkspace(owner);
+    await prisma.workspace.update({ where: { id: ws }, data: { storageUsedBytes: 500n * 1024n * 1024n } });
+    const res = await call(
+      'POST',
+      `/workspaces/${ws}/documents/presign`,
+      { fileName: 'x.txt', mimeType: 'text/plain', sizeBytes: 1 },
+      owner.token,
+    );
+    expect(res.status).toBe(403);
+  });
+});
+
+describe('chat streaming flag', () => {
+  it('sends deltas only while ai.streaming is on', async () => {
+    const owner = await createUser('chat');
+    const ws = await createWorkspace(owner);
+    const chat = await call('POST', `/workspaces/${ws}/chats`, {}, owner.token);
+    const ask = async () =>
+      (await call('POST', `/workspaces/${ws}/chats/${chat.json.id}/messages/stream`, { content: 'hi' }, owner.token)).text;
+    const setFlag = (enabled: boolean) =>
+      prisma.featureFlag.upsert({
+        where: { key: 'ai.streaming' },
+        update: { enabled },
+        create: { key: 'ai.streaming', enabled },
+      });
+
+    await setFlag(false);
+    const off = await ask();
+    expect(off).not.toContain('"type":"delta"');
+    expect(off).toContain('"type":"done"');
+    await setFlag(true);
+    expect(await ask()).toContain('"type":"delta"');
+  });
+});
+
+describe('stripe webhooks', () => {
+  const stripe = new Stripe('sk_test_unused');
+  const send = (type: string, object: object) => {
+    const payload = JSON.stringify({ id: `evt_${randomUUID()}`, object: 'event', type, data: { object } });
+    return fetch(`${base}/webhooks/stripe`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'stripe-signature': stripe.webhooks.generateTestHeaderString({ payload, secret: 'whsec_e2e' }),
+      },
+      body: payload,
+    });
+  };
+
+  it('records the plan, invoices, and payments, in any order', async () => {
+    const owner = await createUser('billing');
+    const ws = await createWorkspace(owner);
+    const customer = `cus_${randomUUID()}`;
+    const subscription = `sub_${randomUUID()}`;
+    await send('checkout.session.completed', { customer, subscription, metadata: { workspaceId: ws, plan: 'PRO' } });
+
+    const invoice = (over: object) => ({
+      id: `in_${customer}`,
+      customer,
+      number: 'A-1',
+      amount_due: 2000,
+      amount_paid: 0,
+      currency: 'usd',
+      status: 'open',
+      status_transitions: { paid_at: null },
+      period_start: 1,
+      period_end: 2,
+      due_date: null,
+      ...over,
+    });
+    await send('invoice.payment_failed', invoice({}));
+    const paid = await send('invoice.paid', invoice({ status: 'paid', amount_paid: 2000, status_transitions: { paid_at: 1700000000 } }));
+    expect(paid.status).toBe(201);
+    await send('invoice.finalized', invoice({})); // late, older event
+
+    const get = async (path: string) => (await call('GET', `/workspaces/${ws}/billing/${path}`, undefined, owner.token)).json;
+    expect(await get('invoices')).toMatchObject([{ status: 'PAID', amountPaidCents: 2000 }]);
+    expect(await get('payments')).toMatchObject([{ status: 'SUCCEEDED', amountCents: 2000 }]);
+    expect((await get('usage')).plan).toBe('PRO');
+
+    const change = (type: string, price: string, status: string) =>
+      send(type, {
+        id: subscription,
+        status,
+        metadata: { workspaceId: ws },
+        items: { data: [{ price: { id: price }, current_period_start: 1, current_period_end: 2 }] },
+        cancel_at_period_end: false,
+        canceled_at: null,
+      });
+    await change('customer.subscription.updated', 'price_ent', 'active');
+    expect((await get('usage')).plan).toBe('ENTERPRISE');
+    // A second checkout would bill twice.
+    expect((await call('POST', `/workspaces/${ws}/billing/checkout`, { plan: 'PRO' }, owner.token)).status).toBe(400);
+    await change('customer.subscription.deleted', 'price_ent', 'canceled');
+    expect((await get('usage')).plan).toBe('FREE');
+    expect((await notificationsFor(owner)).filter((n) => n.type === 'BILLING')).toHaveLength(3);
+  });
+
+  it('rejects a bad signature', async () => {
+    const res = await fetch(`${base}/webhooks/stripe`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'stripe-signature': 't=1,v1=bad' },
+      body: '{}',
+    });
+    expect(res.status).toBe(400);
+  });
+});
+
+function tinyPdf(text: string): Buffer {
+  const stream = `BT /F1 24 Tf 72 700 Td (${text}) Tj ET`;
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ];
+  let pdf = '%PDF-1.4\n';
+  const offsets = objects.map((body, i) => {
+    const offset = pdf.length;
+    pdf += `${i + 1} 0 obj\n${body}\nendobj\n`;
+    return offset;
+  });
+  const xref = pdf.length;
+  pdf += `xref\n0 6\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}`;
+  pdf += `trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+  return Buffer.from(pdf, 'latin1');
+}

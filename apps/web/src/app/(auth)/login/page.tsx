@@ -1,21 +1,34 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { loginSchema, type LoginInput } from '@ai-workspace/shared';
 import { Button, Input, Label } from '@ai-workspace/ui';
-import { authApi, workspaceApi } from '@/lib/api';
-import { useAuthStore } from '@/stores/auth-store';
-import { ApiError } from '@/lib/api-client';
+import type { PublicUser } from '@ai-workspace/shared';
+import { authApi } from '@/lib/api';
+import { API_URL, ApiError } from '@/lib/api-client';
+import { safeNext, startSession } from '@/lib/session';
 import { motion } from 'framer-motion';
 
+const NEXT_KEY = 'awp-login-next';
+
 export default function LoginPage() {
+  return (
+    <Suspense>
+      <LoginForm />
+    </Suspense>
+  );
+}
+
+function LoginForm() {
   const router = useRouter();
-  const setSession = useAuthStore((s) => s.setSession);
-  const setWorkspace = useAuthStore((s) => s.setWorkspace);
+  const params = useSearchParams();
+  const next = params.get('next');
+  const oauthHandled = useRef(false);
+  const [providers, setProviders] = useState({ google: false, github: false });
   const [error, setError] = useState<string | null>(null);
   const [challengeToken, setChallengeToken] = useState<string | null>(null);
   const [totpCode, setTotpCode] = useState('');
@@ -26,11 +39,41 @@ export default function LoginPage() {
     defaultValues: { email: 'demo@aiworkspace.pro', password: 'Password123!' },
   });
 
-  async function finish(accessToken: string, user: Parameters<typeof setSession>[1]) {
-    setSession(accessToken, user);
-    const list = await workspaceApi.list();
-    if (list[0]) setWorkspace(list[0]);
-    router.replace('/dashboard');
+  useEffect(() => {
+    authApi.providers().then(setProviders, () => undefined);
+  }, []);
+
+  // Coming back from Google/GitHub: either signed in (refresh cookie set) or 2FA is needed.
+  useEffect(() => {
+    if (oauthHandled.current) return;
+    const challenge = new URLSearchParams(window.location.hash.slice(1)).get('challenge');
+    if (challenge) {
+      oauthHandled.current = true;
+      window.history.replaceState(null, '', '/login');
+      setChallengeToken(challenge);
+    } else if (params.get('oauth')) {
+      oauthHandled.current = true;
+      setLoading(true);
+      authApi
+        .refresh()
+        .then((res) => finish(res.accessToken, res.user))
+        .catch(() => setError('Sign-in failed. Please try again.'))
+        .finally(() => setLoading(false));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per redirect
+  }, [params]);
+
+  async function finish(accessToken: string, user: PublicUser) {
+    await startSession(accessToken, user);
+    // The OAuth round trip loses the query string, so `next` is kept in session storage.
+    const target = safeNext(next ?? sessionStorage.getItem(NEXT_KEY));
+    sessionStorage.removeItem(NEXT_KEY);
+    router.replace(target);
+  }
+
+  function startOAuth(provider: 'google' | 'github') {
+    if (next) sessionStorage.setItem(NEXT_KEY, next);
+    window.location.href = `${API_URL}/auth/${provider}`;
   }
 
   async function onSubmit(values: LoginInput) {
@@ -92,6 +135,30 @@ export default function LoginPage() {
           <Button type="submit" className="w-full" disabled={loading}>
             {loading ? 'Signing in…' : 'Sign in'}
           </Button>
+          {(providers.google || providers.github) && (
+            <div className="space-y-2 border-t border-border/60 pt-4">
+              {providers.google && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full"
+                  onClick={() => startOAuth('google')}
+                >
+                  Continue with Google
+                </Button>
+              )}
+              {providers.github && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full"
+                  onClick={() => startOAuth('github')}
+                >
+                  Continue with GitHub
+                </Button>
+              )}
+            </div>
+          )}
         </form>
       ) : (
         <div className="mt-6 space-y-4">
@@ -102,6 +169,7 @@ export default function LoginPage() {
             value={totpCode}
             onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
             placeholder="000000"
+            aria-label="Authentication code"
           />
           {error && <p className="text-sm text-destructive">{error}</p>}
           <Button className="w-full" disabled={loading || totpCode.length !== 6} onClick={() => void on2fa()}>
@@ -112,7 +180,9 @@ export default function LoginPage() {
 
       <p className="mt-6 text-center text-sm text-muted-foreground">
         No account?{' '}
-        <Link href="/register" className="font-medium text-foreground hover:underline">
+        <Link
+          href={next ? `/register?next=${encodeURIComponent(next)}` : '/register'}
+          className="font-medium text-foreground hover:underline">
           Create one
         </Link>
       </p>

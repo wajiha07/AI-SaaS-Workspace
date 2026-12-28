@@ -42,20 +42,18 @@ export class ConfirmDocumentDto {
   @ApiProperty()
   @IsString()
   @MinLength(1)
+  @MaxLength(255)
   title!: string;
 
   @ApiProperty()
   @IsString()
+  @MinLength(1)
+  @MaxLength(255)
   fileName!: string;
 
   @ApiProperty()
   @IsString()
   mimeType!: string;
-
-  @ApiProperty()
-  @IsInt()
-  @Min(1)
-  sizeBytes!: number;
 
   @ApiPropertyOptional()
   @IsOptional()
@@ -64,11 +62,12 @@ export class ConfirmDocumentDto {
 }
 
 export class IndexDocumentDto {
-  @ApiProperty({ description: 'Plain text extracted from the file (client-side or OCR)' })
+  @ApiPropertyOptional({ description: 'Plain text to index. Omit to read the uploaded file' })
+  @IsOptional()
   @IsString()
   @MinLength(1)
   @MaxLength(200000)
-  text!: string;
+  text?: string;
 
   @ApiPropertyOptional({ description: 'Process immediately instead of BullMQ queue' })
   @IsOptional()

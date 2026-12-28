@@ -77,14 +77,7 @@ export class AuthService {
 
     if (user.twoFactorEnabled) {
       if (!dto.totpCode) {
-        const challengeToken = await this.jwt.signAsync(
-          { sub: user.id, purpose: '2fa' },
-          {
-            secret: this.config.get<string>('jwt.accessSecret') || 'dev-access-secret-change-me-32chars',
-            expiresIn: '5m',
-          },
-        );
-        return { requires2fa: true as const, challengeToken };
+        return this.twoFactorChallenge(user.id);
       }
       this.assertTotp(user.twoFactorSecret, dto.totpCode);
     }
@@ -223,6 +216,8 @@ export class AuthService {
   async setupTwoFactor(userId: string) {
     const user = await this.authRepo.findById(userId);
     if (!user) throw new UnauthorizedException();
+    // Setup replaces the secret; without this it would switch 2FA off with no code.
+    if (user.twoFactorEnabled) throw new BadRequestException('2FA is already enabled');
 
     const appName = this.config.get<string>('totpAppName') ?? 'AI Workspace Pro';
     const secret = authenticator.generateSecret();
@@ -254,10 +249,22 @@ export class AuthService {
     return { success: true, twoFactorEnabled: false };
   }
 
-  async listSessions(userId: string) {
+  /** Which OAuth buttons the login page should show. */
+  oauthProviders() {
+    const configured = (provider: string) =>
+      Boolean(
+        this.config.get<string>(`oauth.${provider}.clientId`) &&
+          this.config.get<string>(`oauth.${provider}.clientSecret`),
+      );
+    return { google: configured('google'), github: configured('github') };
+  }
+
+  async listSessions(userId: string, currentRefreshToken?: string) {
+    const currentHash = currentRefreshToken ? hashToken(currentRefreshToken) : null;
     const sessions = await this.authRepo.listSessions(userId);
     return sessions.map((s) => ({
       id: s.id,
+      current: s.refreshTokenHash === currentHash,
       ipAddress: s.ipAddress,
       userAgent: s.userAgent,
       createdAt: s.createdAt,
@@ -306,7 +313,9 @@ export class AuthService {
     if (!user) {
       const byEmail = await this.authRepo.findByEmail(profile.email);
       if (byEmail) {
-        user = byEmail;
+        user = byEmail.emailVerifiedAt
+          ? byEmail
+          : await this.authRepo.claimUnverifiedAccount(byEmail.id);
         await this.authRepo.linkOAuthAccount({
           userId: user.id,
           provider: profile.provider,
@@ -331,9 +340,21 @@ export class AuthService {
     }
 
     if (user.deletedAt) throw new UnauthorizedException('Account disabled');
+    if (user.twoFactorEnabled) return this.twoFactorChallenge(user.id);
     await this.authRepo.touchLogin(user.id);
     const tokens = await this.issueTokens(user.id, user.email, meta);
     return { user: toPublicUser(user), ...tokens };
+  }
+
+  private async twoFactorChallenge(userId: string) {
+    const challengeToken = await this.jwt.signAsync(
+      { sub: userId, purpose: '2fa' },
+      {
+        secret: this.config.get<string>('jwt.accessSecret') || 'dev-access-secret-change-me-32chars',
+        expiresIn: '5m',
+      },
+    );
+    return { requires2fa: true as const, challengeToken };
   }
 
   private assertTotp(secret: string | null | undefined, code: string) {

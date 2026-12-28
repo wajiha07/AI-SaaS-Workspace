@@ -10,8 +10,8 @@ export default function WorkspaceSettingsPage() {
   const workspace = useAuthStore((s) => s.workspace);
   const qc = useQueryClient();
   const [email, setEmail] = useState('');
-  const [inviteToken, setInviteToken] = useState<string | null>(null);
-  const [acceptToken, setAcceptToken] = useState('');
+  const [role, setRole] = useState('MEMBER');
+  const canInvite = workspace?.role === 'OWNER' || workspace?.role === 'MANAGER';
 
   const members = useQuery({
     queryKey: ['members', workspace?.id],
@@ -22,23 +22,14 @@ export default function WorkspaceSettingsPage() {
   const invites = useQuery({
     queryKey: ['invites', workspace?.id],
     queryFn: () => workspaceApi.listInvites(workspace!.id),
-    enabled: Boolean(workspace?.id),
+    enabled: Boolean(workspace?.id && canInvite),
   });
 
   const invite = useMutation({
-    mutationFn: () => workspaceApi.invite(workspace!.id, email, 'MEMBER'),
-    onSuccess: (data) => {
-      setInviteToken(data.inviteToken ?? null);
+    mutationFn: () => workspaceApi.invite(workspace!.id, email.trim(), role),
+    onSuccess: () => {
       setEmail('');
       void qc.invalidateQueries({ queryKey: ['invites', workspace?.id] });
-    },
-  });
-
-  const accept = useMutation({
-    mutationFn: () => workspaceApi.acceptInvite(acceptToken),
-    onSuccess: () => {
-      setAcceptToken('');
-      void qc.invalidateQueries({ queryKey: ['members'] });
     },
   });
 
@@ -89,57 +80,62 @@ export default function WorkspaceSettingsPage() {
         )}
       </div>
 
-      <div className="rounded-xl border border-border/70 bg-card/70 p-6 shadow-soft">
-        <h3 className="text-sm font-medium">Invite member</h3>
-        <div className="mt-3 flex gap-2">
-          <Input
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="colleague@company.com"
-          />
-          <Button
-            disabled={!email.trim() || invite.isPending}
-            onClick={() => invite.mutate()}
-          >
-            Invite
-          </Button>
+      {canInvite && (
+        <div className="rounded-xl border border-border/70 bg-card/70 p-6 shadow-soft">
+          <h3 className="text-sm font-medium">Invite member</h3>
+          <div className="mt-3 flex gap-2">
+            <Input
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="colleague@company.com"
+              aria-label="Email to invite"
+            />
+            <select
+              className="h-10 rounded-md border border-border bg-background px-2 text-sm"
+              aria-label="Role"
+              value={role}
+              onChange={(e) => setRole(e.target.value)}
+            >
+              <option value="MANAGER">Manager</option>
+              <option value="MEMBER">Member</option>
+              <option value="GUEST">Guest</option>
+            </select>
+            <Button
+              disabled={!email.trim() || invite.isPending}
+              onClick={() => invite.mutate()}
+            >
+              Invite
+            </Button>
+          </div>
+          {invite.error && <p className="mt-3 text-sm text-destructive">{invite.error.message}</p>}
+          {invite.data?.emailSent && (
+            <p className="mt-3 text-sm text-muted-foreground">Invite sent to {invite.data.email}.</p>
+          )}
+          {invite.data?.inviteUrl && (
+            <div className="mt-3 space-y-1 text-sm text-muted-foreground">
+              <p>No email was sent. Share this link with {invite.data.email}:</p>
+              <div className="flex gap-2">
+                <Input readOnly value={invite.data.inviteUrl} aria-label="Invite link" />
+                <Button
+                  variant="outline"
+                  onClick={() => void navigator.clipboard.writeText(invite.data.inviteUrl!)}
+                >
+                  Copy
+                </Button>
+              </div>
+            </div>
+          )}
+          {(invites.data?.length ?? 0) > 0 && (
+            <ul className="mt-4 space-y-1 text-xs text-muted-foreground">
+              {invites.data!.map((i) => (
+                <li key={i.id}>
+                  {i.email} · {i.role} · expires {new Date(i.expiresAt).toLocaleDateString()}
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
-        {inviteToken && (
-          <p className="mt-3 break-all text-xs text-muted-foreground">
-            Dev invite token (share once): {inviteToken}
-          </p>
-        )}
-        {(invites.data?.length ?? 0) > 0 && (
-          <ul className="mt-4 space-y-1 text-xs text-muted-foreground">
-            {invites.data!.map((i) => (
-              <li key={i.id}>
-                {i.email} · {i.role} · expires {new Date(i.expiresAt).toLocaleDateString()}
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-
-      <div className="rounded-xl border border-border/70 bg-card/70 p-6 shadow-soft">
-        <h3 className="text-sm font-medium">Accept invite</h3>
-        <div className="mt-3 flex gap-2">
-          <Input
-            value={acceptToken}
-            onChange={(e) => setAcceptToken(e.target.value)}
-            placeholder="Paste invite token"
-          />
-          <Button
-            variant="outline"
-            disabled={!acceptToken.trim() || accept.isPending}
-            onClick={() => accept.mutate()}
-          >
-            Accept
-          </Button>
-        </div>
-        {accept.isSuccess && (
-          <p className="mt-2 text-xs text-emerald-700">Joined workspace successfully.</p>
-        )}
-      </div>
+      )}
     </div>
   );
 }

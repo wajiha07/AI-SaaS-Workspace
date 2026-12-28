@@ -1,5 +1,4 @@
-import { API_URL, ApiError } from '@/lib/api-client';
-import { useAuthStore } from '@/stores/auth-store';
+import { API_URL, ApiError, fetchWithAuth } from '@/lib/api-client';
 
 export type ChatSseEvent =
   | { type: 'user_message'; id: string; content: string }
@@ -53,16 +52,13 @@ async function readSse(
   signal: AbortSignal | undefined,
   onEvent: (event: ChatSseEvent) => void,
 ) {
-  const token = useAuthStore.getState().accessToken;
-  const res = await fetch(url, {
+  const res = await fetchWithAuth(url, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       Accept: 'text/event-stream',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
-    credentials: 'include',
     signal,
   });
 
@@ -73,7 +69,6 @@ async function readSse(
     } catch {
       payload = null;
     }
-    if (res.status === 401) useAuthStore.getState().clear();
     throw new ApiError(res.status, payload);
   }
 

@@ -48,6 +48,12 @@ export class DocumentsController {
     return this.documents.confirm(workspaceId, user.id, dto);
   }
 
+  @Get(':documentId/download')
+  @RequirePermissions(PERMISSIONS.DOCUMENT_READ)
+  download(@Param('workspaceId') workspaceId: string, @Param('documentId') documentId: string) {
+    return this.documents.download(workspaceId, documentId);
+  }
+
   @Post(':documentId/index')
   @RequirePermissions(PERMISSIONS.DOCUMENT_WRITE)
   index(

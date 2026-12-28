@@ -5,7 +5,7 @@ import { PrismaService } from '../../../prisma/prisma.service';
 export class SearchService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async search(workspaceId: string, q: string, limit = 10) {
+  async search(workspaceId: string, userId: string, q: string, limit = 10) {
     const query = q.trim();
     if (!query) {
       return { projects: [], tasks: [], documents: [], chats: [], members: [] };
@@ -52,6 +52,7 @@ export class SearchService {
       this.prisma.chat.findMany({
         where: {
           workspaceId,
+          ownerId: userId, // chats are private to their owner
           deletedAt: null,
           title: { contains: query, mode: 'insensitive' },
         },

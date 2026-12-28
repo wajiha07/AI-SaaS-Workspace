@@ -6,15 +6,14 @@ import {
   Param,
   Patch,
   Post,
-  Req,
   Res,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { PERMISSIONS } from '@ai-workspace/shared';
-import type { Request, Response } from 'express';
+import type { Response } from 'express';
 import { AiChatService } from '../application/ai-chat.service';
-import { ChatStreamingService } from '../application/chat-streaming.service';
+import { ChatStreamingService, type SseEvent } from '../application/chat-streaming.service';
 import { AiUsageService } from '../application/ai-usage.service';
 import {
   AiGenerateDto,
@@ -25,6 +24,10 @@ import {
   RenameChatDto,
   SendMessageDto,
 } from './dto/chat.dto';
+import {
+  FEATURE_FLAGS,
+  FeatureFlagsService,
+} from '../../../common/feature-flags/feature-flags.service';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../../../common/decorators/permissions.decorator';
 import { WorkspaceGuard } from '../../../common/guards/workspace.guard';
@@ -39,6 +42,7 @@ export class AiChatController {
     private readonly chats: AiChatService,
     private readonly streaming: ChatStreamingService,
     private readonly usage: AiUsageService,
+    private readonly flags: FeatureFlagsService,
   ) {}
 
   @Get()
@@ -150,11 +154,11 @@ export class AiChatController {
     @Param('chatId') chatId: string,
     @CurrentUser() user: AuthUser,
     @Body() dto: SendMessageDto,
-    @Req() req: Request,
     @Res() res: Response,
   ) {
     // Fail with JSON Problem Details before opening the SSE pipe.
     await this.usage.assertWithinQuota(workspaceId);
+    const sendDeltas = await this.flags.isEnabled(FEATURE_FLAGS.AI_STREAMING, workspaceId, true);
 
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -164,10 +168,13 @@ export class AiChatController {
 
     const abort = new AbortController();
     const onClose = () => abort.abort();
-    req.on('close', onClose);
+    // `req` closes once its body is read; only `res` signals a client disconnect.
+    res.on('close', onClose);
 
-    const write = (event: unknown) => {
+    const write = (event: SseEvent) => {
       if (res.writableEnded) return;
+      // With streaming off the client still gets the full reply in the `done` event.
+      if (event.type === 'delta' && !sendDeltas) return;
       res.write(`data: ${JSON.stringify(event)}\n\n`);
     };
 
@@ -184,7 +191,7 @@ export class AiChatController {
       const message = err instanceof Error ? err.message : 'Stream failed';
       write({ type: 'error', message });
     } finally {
-      req.off('close', onClose);
+      res.off('close', onClose);
       if (!res.writableEnded) res.end();
     }
   }
@@ -196,10 +203,10 @@ export class AiChatController {
     @Param('chatId') chatId: string,
     @Param('messageId') messageId: string,
     @CurrentUser() user: AuthUser,
-    @Req() req: Request,
     @Res() res: Response,
   ) {
     await this.usage.assertWithinQuota(workspaceId);
+    const sendDeltas = await this.flags.isEnabled(FEATURE_FLAGS.AI_STREAMING, workspaceId, true);
 
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -209,10 +216,13 @@ export class AiChatController {
 
     const abort = new AbortController();
     const onClose = () => abort.abort();
-    req.on('close', onClose);
+    // `req` closes once its body is read; only `res` signals a client disconnect.
+    res.on('close', onClose);
 
-    const write = (event: unknown) => {
+    const write = (event: SseEvent) => {
       if (res.writableEnded) return;
+      // With streaming off the client still gets the full reply in the `done` event.
+      if (event.type === 'delta' && !sendDeltas) return;
       res.write(`data: ${JSON.stringify(event)}\n\n`);
     };
 
@@ -229,7 +239,7 @@ export class AiChatController {
       const message = err instanceof Error ? err.message : 'Regenerate failed';
       write({ type: 'error', message });
     } finally {
-      req.off('close', onClose);
+      res.off('close', onClose);
       if (!res.writableEnded) res.end();
     }
   }
@@ -264,7 +274,11 @@ export class AiToolsController {
 
   @Post('ask')
   @RequirePermissions(PERMISSIONS.CHAT_WRITE)
-  ask(@Param('workspaceId') workspaceId: string, @Body() dto: AskWorkspaceDto) {
-    return this.streaming.askWorkspace(workspaceId, dto.question);
+  ask(
+    @Param('workspaceId') workspaceId: string,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: AskWorkspaceDto,
+  ) {
+    return this.streaming.askWorkspace(workspaceId, user.id, dto.question);
   }
 }

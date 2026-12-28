@@ -39,7 +39,8 @@ See [AUTH.md](./AUTH.md) for the full authentication surface (2FA, OAuth, email 
 | PATCH | `/workspaces/:workspaceId` | `workspace:update` |
 | DELETE | `/workspaces/:workspaceId` | `workspace:delete` |
 | GET | `/workspaces/:workspaceId/members` | `workspace:read` |
-| POST | `/workspaces/:workspaceId/invites` | `workspace:invite` |
+| GET/POST | `/workspaces/:workspaceId/invites` | `workspace:invite` |
+| POST | `/workspaces/invites/accept` | signed in with the invited email |
 | PATCH | `/workspaces/:workspaceId/members/:userId` | `workspace:invite` |
 | DELETE | `/workspaces/:workspaceId/members/:userId` | `workspace:invite` |
 
@@ -61,6 +62,7 @@ See [AUTH.md](./AUTH.md) for the full authentication surface (2FA, OAuth, email 
 | GET | `/workspaces/:id/documents/:documentId` | `document:read` |
 | POST | `/workspaces/:id/documents/presign` | `document:write` |
 | POST | `/workspaces/:id/documents/confirm` | `document:write` |
+| GET | `/workspaces/:id/documents/:documentId/download` | `document:read` |
 | DELETE | `/workspaces/:id/documents/:documentId` | `document:delete` |
 
 ## AI Chat

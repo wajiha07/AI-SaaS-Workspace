@@ -44,10 +44,14 @@
 | DELETE | `/auth/sessions/:id` | Bearer |
 | GET | `/auth/devices` | Bearer |
 | DELETE | `/auth/devices/:id` | Bearer |
+| GET | `/auth/providers` | Public (which OAuth providers are configured) |
 | GET | `/auth/google` | Public → redirect |
 | GET | `/auth/google/callback` | Public |
 | GET | `/auth/github` | Public → redirect |
 | GET | `/auth/github/callback` | Public |
+
+The OAuth callbacks set the refresh cookie and redirect to `/login?oauth=1`, where the web app
+exchanges it for an access token. With 2FA on they redirect to `/login#challenge=<token>` instead.
 
 ---
 

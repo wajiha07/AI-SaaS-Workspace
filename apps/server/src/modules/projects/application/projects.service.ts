@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
@@ -6,6 +7,11 @@ import {
 } from '@nestjs/common';
 import { TaskPriority, TaskStatus } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { PlanLimitsService } from '../../../common/plan/plan-limits.service';
+import {
+  NotificationsService,
+  type NotifyInput,
+} from '../../notifications/application/notifications.service';
 import { RealtimeGateway } from '../../../gateway/realtime.gateway';
 import { ActivityLogService } from '../../audit/application/activity-log.service';
 import type {
@@ -24,6 +30,8 @@ import type {
 export class ProjectsService {
   constructor(
     private readonly prisma: PrismaService,
+    private readonly notifications: NotificationsService,
+    private readonly limits: PlanLimitsService,
     @Optional() private readonly realtime?: RealtimeGateway,
     @Optional() private readonly activity?: ActivityLogService,
   ) {}
@@ -57,7 +65,8 @@ export class ProjectsService {
     return project;
   }
 
-  create(workspaceId: string, dto: CreateProjectDto) {
+  async create(workspaceId: string, dto: CreateProjectDto) {
+    await this.limits.assertCanCreateProject(workspaceId);
     return this.prisma.project.create({
       data: {
         workspaceId,
@@ -137,6 +146,7 @@ export class ProjectsService {
 
   async createTask(workspaceId: string, projectId: string, creatorId: string, dto: CreateTaskDto) {
     await this.ensureProject(workspaceId, projectId);
+    if (dto.assigneeId) await this.ensureMember(workspaceId, dto.assigneeId);
     const maxPos = await this.prisma.task.aggregate({
       where: { projectId, deletedAt: null },
       _max: { position: true },
@@ -172,14 +182,16 @@ export class ProjectsService {
       verb: 'task.created',
       summary: `Created task “${task.title}”`,
     });
+    void this.notifyAssigned(workspaceId, creatorId, task);
     return task;
   }
 
-  async updateTask(workspaceId: string, taskId: string, dto: UpdateTaskDto) {
+  async updateTask(workspaceId: string, taskId: string, actorId: string, dto: UpdateTaskDto) {
     const task = await this.prisma.task.findFirst({
       where: { id: taskId, workspaceId, deletedAt: null },
     });
     if (!task) throw new NotFoundException('Task not found');
+    if (dto.assigneeId) await this.ensureMember(workspaceId, dto.assigneeId);
 
     const updated = await this.prisma.task.update({
       where: { id: taskId },
@@ -210,12 +222,16 @@ export class ProjectsService {
     });
     void this.activity?.record({
       workspaceId,
+      actorId,
       projectId: updated.projectId,
       taskId: updated.id,
       verb: 'task.updated',
       summary: `Updated task “${updated.title}”`,
       metadata: { status: updated.status, priority: updated.priority } as Record<string, string>,
     });
+    if (updated.assigneeId !== task.assigneeId) {
+      void this.notifyAssigned(workspaceId, actorId, updated);
+    }
     return updated;
   }
 
@@ -268,6 +284,18 @@ export class ProjectsService {
       verb: 'comment.created',
       summary: `Commented on “${task.title}”`,
     });
+    // Same person can be both creator and assignee.
+    const watchers = new Set([task.creatorId, task.assigneeId]);
+    for (const userId of watchers) {
+      if (!userId || userId === authorId) continue;
+      void this.notifyMember(workspaceId, {
+        userId,
+        type: 'COMMENT',
+        title: `${comment.author.name} commented on “${task.title}”`,
+        body: comment.body.slice(0, 200),
+        href: `/projects/${task.projectId}`,
+      });
+    }
     return comment;
   }
 
@@ -474,6 +502,36 @@ export class ProjectsService {
         note: dto.note,
       },
     });
+  }
+
+  private async notifyAssigned(
+    workspaceId: string,
+    actorId: string,
+    task: { title: string; projectId: string; assigneeId: string | null },
+  ) {
+    if (!task.assigneeId || task.assigneeId === actorId) return;
+    await this.notifyMember(workspaceId, {
+      userId: task.assigneeId,
+      type: 'TASK',
+      title: `You were assigned “${task.title}”`,
+      href: `/projects/${task.projectId}`,
+      email: true,
+    });
+  }
+
+  /** Skips people who have since left the workspace. */
+  private async notifyMember(workspaceId: string, input: Omit<NotifyInput, 'workspaceId'>) {
+    const member = await this.prisma.workspaceMember
+      .findUnique({ where: { workspaceId_userId: { workspaceId, userId: input.userId } } })
+      .catch(() => null);
+    if (member) await this.notifications.notify({ ...input, workspaceId });
+  }
+
+  private async ensureMember(workspaceId: string, userId: string) {
+    const member = await this.prisma.workspaceMember.findUnique({
+      where: { workspaceId_userId: { workspaceId, userId } },
+    });
+    if (!member) throw new BadRequestException('Assignee is not a workspace member');
   }
 
   private async ensureProject(workspaceId: string, projectId: string) {

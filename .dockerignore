@@ -15,3 +15,6 @@ apps/server/dist
 .turbo
 playwright-report
 test-results
+uploads
+**/node_modules
+**/*.tsbuildinfo

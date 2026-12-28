@@ -1,7 +1,7 @@
 export default () => ({
   nodeEnv: process.env.NODE_ENV ?? 'development',
   port: parseInt(process.env.PORT ?? '4000', 10),
-  appUrl: process.env.APP_URL ?? 'http://localhost:3001',
+  appUrl: process.env.APP_URL ?? 'http://localhost:3002',
   apiPrefix: process.env.API_PREFIX ?? 'api/v1',
   databaseUrl: process.env.DATABASE_URL,
   redisUrl: process.env.REDIS_URL ?? 'redis://localhost:6379',
@@ -45,7 +45,9 @@ export default () => ({
     secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY,
     region: process.env.AWS_REGION ?? 'us-east-1',
     s3Bucket: process.env.AWS_S3_BUCKET,
+    s3Endpoint: process.env.AWS_S3_ENDPOINT,
   },
+  uploadDir: process.env.UPLOAD_DIR || 'uploads',
   resend: {
     apiKey: process.env.RESEND_API_KEY,
     from: process.env.EMAIL_FROM ?? 'noreply@aiworkspace.pro',

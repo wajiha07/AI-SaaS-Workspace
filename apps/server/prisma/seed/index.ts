@@ -111,16 +111,6 @@ async function main() {
     },
   });
 
-  await prisma.featureFlag.upsert({
-    where: { key: 'search.meilisearch' },
-    update: {},
-    create: {
-      key: 'search.meilisearch',
-      description: 'Use Meilisearch instead of Postgres FTS',
-      enabled: false,
-    },
-  });
-
   await prisma.promptTemplate.upsert({
     where: { id: '00000000-0000-4000-8000-000000000010' },
     update: {},

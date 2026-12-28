@@ -54,6 +54,8 @@ export default function ProjectsPage() {
         </form>
       </div>
 
+      {create.error && <p className="mt-3 text-sm text-destructive">{create.error.message}</p>}
+
       <div className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {projects.isLoading &&
           Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-28 w-full" />)}

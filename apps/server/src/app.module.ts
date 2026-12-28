@@ -20,6 +20,9 @@ import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { RealtimeModule } from './gateway/realtime.module';
 import { QueueModule } from './common/queue/queue.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { StorageModule } from './common/storage/storage.module';
+import { PlanModule } from './common/plan/plan.module';
+import { FeatureFlagsModule } from './common/feature-flags/feature-flags.module';
 import { TeamsModule } from './modules/teams/teams.module';
 import { MessagesModule } from './modules/messages/messages.module';
 import { RequestIdMiddleware } from './common/middleware/request-id.middleware';
@@ -42,6 +45,8 @@ function resolveEnvFiles(): string[] {
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
+      // Tests set this so a developer's .env (real keys, real database) is never used.
+      ignoreEnvFile: process.env.SKIP_DOTENV === 'true',
       load: [configuration],
       envFilePath: resolveEnvFiles(),
     }),
@@ -53,6 +58,9 @@ function resolveEnvFiles(): string[] {
     ]),
     PrismaModule,
     QueueModule,
+    StorageModule,
+    PlanModule,
+    FeatureFlagsModule,
     HealthModule,
     AuthModule,
     UsersModule,

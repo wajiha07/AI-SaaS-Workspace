@@ -23,6 +23,7 @@ import { Button, cn } from '@ai-workspace/ui';
 import { useUiStore } from '@/stores/ui-store';
 import { useAuthStore } from '@/stores/auth-store';
 import { authApi } from '@/lib/api';
+import { WorkspaceSwitcher } from '@/components/layout/workspace-switcher';
 import { ThemeToggle } from '@/components/layout/theme-toggle';
 
 const nav = [
@@ -45,7 +46,6 @@ export function AppSidebar() {
   const toggleSidebar = useUiStore((s) => s.toggleSidebar);
   const setCommandPaletteOpen = useUiStore((s) => s.setCommandPaletteOpen);
   const user = useAuthStore((s) => s.user);
-  const workspace = useAuthStore((s) => s.workspace);
   const clear = useAuthStore((s) => s.clear);
 
   const isAdmin = user?.platformRole === 'ADMIN' || user?.platformRole === 'SUPER_ADMIN';
@@ -77,13 +77,14 @@ export function AppSidebar() {
         {sidebarOpen && (
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-semibold tracking-tight">AI Workspace</p>
-            <p className="truncate text-xs text-muted-foreground">{workspace?.name ?? '—'}</p>
           </div>
         )}
         <Button variant="ghost" size="icon" onClick={toggleSidebar} aria-label="Toggle sidebar">
           {sidebarOpen ? <PanelLeftClose className="size-4" /> : <PanelLeft className="size-4" />}
         </Button>
       </div>
+
+      {sidebarOpen && <WorkspaceSwitcher />}
 
       <div className="px-2 pb-2">
         <button

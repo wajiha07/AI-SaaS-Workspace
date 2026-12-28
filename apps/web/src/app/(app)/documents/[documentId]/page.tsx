@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Badge, Button, Skeleton, Textarea, Input } from '@ai-workspace/ui';
 import { useAuthStore } from '@/stores/auth-store';
@@ -12,6 +12,7 @@ export default function DocumentDetailPage() {
   const params = useParams<{ documentId: string }>();
   const workspace = useAuthStore((s) => s.workspace);
   const qc = useQueryClient();
+  const router = useRouter();
   const [text, setText] = useState('');
   const [question, setQuestion] = useState('');
   const [answer, setAnswer] = useState<string | null>(null);
@@ -23,12 +24,27 @@ export default function DocumentDetailPage() {
   });
 
   const index = useMutation({
-    mutationFn: () => documentApi.index(workspace!.id, params.documentId, text, true),
+    mutationFn: () =>
+      documentApi.index(workspace!.id, params.documentId, text.trim() || undefined),
+    onSuccess: () => setText(''),
+    onSettled: () =>
+      void qc.invalidateQueries({ queryKey: ['document', workspace?.id, params.documentId] }),
+  });
+
+  const download = useMutation({
+    mutationFn: () => documentApi.downloadUrl(workspace!.id, params.documentId),
+    onSuccess: (url) => window.location.assign(url),
+  });
+
+  const remove = useMutation({
+    mutationFn: () => documentApi.remove(workspace!.id, params.documentId),
     onSuccess: () => {
-      setText('');
-      void qc.invalidateQueries({ queryKey: ['document', workspace?.id, params.documentId] });
+      void qc.invalidateQueries({ queryKey: ['documents', workspace?.id] });
+      router.replace('/documents');
     },
   });
+  const canDelete = workspace?.role === 'OWNER' || workspace?.role === 'MANAGER';
+  const actionError = download.error ?? remove.error;
 
   const ask = useMutation({
     mutationFn: () => documentApi.ask(workspace!.id, params.documentId, question),
@@ -50,8 +66,34 @@ export default function DocumentDetailPage() {
               <h1 className="text-2xl font-semibold tracking-tight">{doc.data?.title}</h1>
               <p className="text-sm text-muted-foreground">{doc.data?.fileName}</p>
             </div>
-            <Badge>{doc.data?.status}</Badge>
+            <Badge>{doc.data?.status === 'PENDING' ? 'STORED' : doc.data?.status}</Badge>
           </div>
+          <div className="mt-4 flex gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={download.isPending}
+              onClick={() => download.mutate()}
+            >
+              Download
+            </Button>
+            {canDelete && (
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={remove.isPending}
+                onClick={() => {
+                  if (window.confirm('Delete this document and its file?')) remove.mutate();
+                }}
+              >
+                Delete
+              </Button>
+            )}
+          </div>
+          {actionError && <p className="mt-2 text-sm text-destructive">{actionError.message}</p>}
+          {doc.data?.status === 'FAILED' && doc.data.errorMessage && (
+            <p className="mt-3 text-sm text-destructive">{doc.data.errorMessage}</p>
+          )}
           {doc.data?.summary && (
             <div className="mt-4 rounded-lg bg-muted/40 p-4 text-sm whitespace-pre-wrap">
               {doc.data.summary}
@@ -72,7 +114,7 @@ export default function DocumentDetailPage() {
       <section className="rounded-xl border border-border/70 bg-card/70 p-5 shadow-soft">
         <h2 className="text-sm font-medium">Index / summarize</h2>
         <p className="mt-1 text-xs text-muted-foreground">
-          Paste extracted text (OCR/PDF parse client-side for now). Runs AI summary + chunking.
+          Leave this empty to read the uploaded file again, or paste text to use instead.
         </p>
         <Textarea
           className="mt-3 min-h-[140px]"
@@ -82,11 +124,15 @@ export default function DocumentDetailPage() {
         />
         <Button
           className="mt-3"
-          disabled={!text.trim() || index.isPending}
+          disabled={index.isPending}
           onClick={() => index.mutate()}
         >
           {index.isPending ? 'Indexing…' : 'Index with AI'}
         </Button>
+        {index.error && <p className="mt-2 text-sm text-destructive">{index.error.message}</p>}
+        {index.data?.notice && (
+          <p className="mt-2 text-sm text-amber-800 dark:text-amber-200">{index.data.notice}</p>
+        )}
       </section>
 
       <section className="rounded-xl border border-border/70 bg-card/70 p-5 shadow-soft">
@@ -104,6 +150,10 @@ export default function DocumentDetailPage() {
             Ask
           </Button>
         </div>
+        {ask.error && <p className="mt-2 text-sm text-destructive">{ask.error.message}</p>}
+        {ask.data?.notice && (
+          <p className="mt-2 text-sm text-amber-800 dark:text-amber-200">{ask.data.notice}</p>
+        )}
         {answer && (
           <div className="mt-4 whitespace-pre-wrap rounded-lg bg-muted/40 p-4 text-sm">{answer}</div>
         )}

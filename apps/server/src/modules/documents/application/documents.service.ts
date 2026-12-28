@@ -1,33 +1,51 @@
 import {
   BadRequestException,
+  ConflictException,
+  Inject,
   Injectable,
+  Logger,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { ALLOWED_UPLOAD_MIME, MAX_UPLOAD_BYTES } from '@ai-workspace/shared';
 import { randomUUID } from 'crypto';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { PlanLimitsService } from '../../../common/plan/plan-limits.service';
+import { STORAGE } from '../../../common/storage/storage.token';
+import type { StorageDriver } from '../../../common/storage/storage.types';
+import { canExtractText, extractText } from '../infrastructure/text-extractor';
 import { QueueService } from '../../../common/queue/queue.service';
-import { OpenAiAdapter } from '../../ai-chat/infrastructure/openai.adapter';
-import { MockAiAdapter } from '../../ai-chat/infrastructure/mock-ai.adapter';
+import { ChatStreamingService } from '../../ai-chat/application/chat-streaming.service';
+import type { AiChatMessage } from '../../ai-chat/domain/ai-provider.port';
 import { AiUsageService } from '../../ai-chat/application/ai-usage.service';
 import type { ConfirmDocumentDto, PresignDocumentDto } from '../presentation/dto/document.dto';
 
 @Injectable()
 export class DocumentsService {
+  private readonly logger = new Logger(DocumentsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly queues: QueueService,
-    private readonly openai: OpenAiAdapter,
-    private readonly mock: MockAiAdapter,
+    private readonly config: ConfigService,
+    private readonly ai: ChatStreamingService,
     private readonly usage: AiUsageService,
+    private readonly limits: PlanLimitsService,
+    @Inject(STORAGE) private readonly storage: StorageDriver,
   ) {}
 
-  private provider() {
-    return this.openai.configured ? this.openai : this.mock;
+  private async complete(messages: AiChatMessage[], maxTokens: number) {
+    const model = this.config.get<string>('openai.model', 'gpt-4o');
+    try {
+      return await this.ai.completeWithFallback(messages, model, maxTokens);
+    } catch (err) {
+      throw new ServiceUnavailableException(err instanceof Error ? err.message : 'AI request failed');
+    }
   }
 
-  list(workspaceId: string) {
-    return this.prisma.document.findMany({
+  async list(workspaceId: string) {
+    const docs = await this.prisma.document.findMany({
       where: { workspaceId, deletedAt: null },
       orderBy: { createdAt: 'desc' },
       select: {
@@ -43,6 +61,7 @@ export class DocumentsService {
         uploader: { select: { id: true, name: true } },
       },
     });
+    return docs.map((doc) => ({ ...doc, sizeBytes: doc.sizeBytes.toString() }));
   }
 
   async get(workspaceId: string, documentId: string) {
@@ -63,58 +82,92 @@ export class DocumentsService {
   }
 
   async presign(workspaceId: string, dto: PresignDocumentDto) {
-    if (!ALLOWED_UPLOAD_MIME.includes(dto.mimeType as (typeof ALLOWED_UPLOAD_MIME)[number])) {
+    if (!isAllowedMime(dto.mimeType)) {
       throw new BadRequestException('MIME type not allowed');
     }
     if (dto.sizeBytes > MAX_UPLOAD_BYTES) {
       throw new BadRequestException('File too large');
     }
 
-    const key = `workspaces/${workspaceId}/documents/${randomUUID()}/${dto.fileName}`;
-    return {
-      uploadUrl: `http://localhost:4000/api/v1/workspaces/${workspaceId}/documents/dev-upload?key=${encodeURIComponent(key)}`,
-      storageKey: key,
-      headers: { 'Content-Type': dto.mimeType },
-      expiresIn: 900,
-    };
+    await this.limits.assertCanStore(workspaceId, dto.sizeBytes);
+
+    const safeName = dto.fileName.replace(/[^\w.-]+/g, '_').replace(/^\.+/, '').slice(-120) || 'file';
+    const storageKey = `workspaces/${workspaceId}/documents/${randomUUID()}/${safeName}`;
+    const upload = await this.storage.createUpload(storageKey, dto.mimeType, dto.sizeBytes);
+    return { ...upload, storageKey };
   }
 
+  /** Turns a finished upload into a document. */
   async confirm(workspaceId: string, uploaderId: string, dto: ConfirmDocumentDto) {
-    if (!dto.storageKey.startsWith(`workspaces/${workspaceId}/`)) {
+    const keyPattern = new RegExp(`^workspaces/${workspaceId}/documents/[0-9a-f-]{36}/[\\w.-]+$`);
+    if (!keyPattern.test(dto.storageKey)) {
       throw new BadRequestException('Invalid storage key');
     }
+    if (!isAllowedMime(dto.mimeType)) throw new BadRequestException('MIME type not allowed');
+    if (dto.folderId) {
+      const folder = await this.prisma.documentFolder.findFirst({
+        where: { id: dto.folderId, workspaceId },
+      });
+      if (!folder) throw new NotFoundException('Folder not found');
+    }
+    const used = await this.prisma.document.findFirst({ where: { storageKey: dto.storageKey } });
+    if (used) throw new ConflictException('Upload already confirmed');
 
-    const doc = await this.prisma.document.create({
-      data: {
-        workspaceId,
-        uploaderId,
-        folderId: dto.folderId,
-        title: dto.title,
-        fileName: dto.fileName,
-        mimeType: dto.mimeType,
-        sizeBytes: BigInt(dto.sizeBytes),
-        storageKey: dto.storageKey,
-        status: 'PENDING',
-        versions: {
-          create: {
-            version: 1,
-            storageKey: dto.storageKey,
-            sizeBytes: BigInt(dto.sizeBytes),
-            createdById: uploaderId,
+    // Trust the stored object, not the size the client claims.
+    const sizeBytes = await this.storage.size(dto.storageKey);
+    if (sizeBytes === null) throw new BadRequestException('File has not been uploaded');
+    try {
+      if (sizeBytes > MAX_UPLOAD_BYTES) throw new BadRequestException('File too large');
+      await this.limits.assertCanStore(workspaceId, sizeBytes);
+    } catch (err) {
+      await this.storage.remove(dto.storageKey);
+      throw err;
+    }
+
+    const [doc] = await this.prisma.$transaction([
+      this.prisma.document.create({
+        data: {
+          workspaceId,
+          uploaderId,
+          folderId: dto.folderId,
+          title: dto.title,
+          fileName: dto.fileName,
+          mimeType: dto.mimeType,
+          sizeBytes: BigInt(sizeBytes),
+          storageKey: dto.storageKey,
+          status: 'PENDING',
+          versions: {
+            create: {
+              version: 1,
+              storageKey: dto.storageKey,
+              sizeBytes: BigInt(sizeBytes),
+              createdById: uploaderId,
+            },
           },
         },
-      },
-    });
-
-    await this.prisma.workspace.update({
-      where: { id: workspaceId },
-      data: { storageUsedBytes: { increment: BigInt(dto.sizeBytes) } },
-    });
+      }),
+      this.prisma.workspace.update({
+        where: { id: workspaceId },
+        data: { storageUsedBytes: { increment: BigInt(sizeBytes) } },
+      }),
+    ]);
 
     return {
       ...doc,
       sizeBytes: doc.sizeBytes.toString(),
+      canExtractText: canExtractText(doc.mimeType),
     };
+  }
+
+  async download(workspaceId: string, documentId: string) {
+    const doc = await this.prisma.document.findFirst({
+      where: { id: documentId, workspaceId, deletedAt: null },
+    });
+    if (!doc) throw new NotFoundException('Document not found');
+    if ((await this.storage.size(doc.storageKey)) === null) {
+      throw new NotFoundException('The original file is not available');
+    }
+    return this.storage.createDownload(doc.storageKey, doc.fileName);
   }
 
   /**
@@ -123,14 +176,14 @@ export class DocumentsService {
   async indexDocument(
     workspaceId: string,
     documentId: string,
-    text: string,
+    pastedText: string | undefined,
     opts: { sync?: boolean } = {},
   ) {
     const doc = await this.prisma.document.findFirst({
       where: { id: documentId, workspaceId, deletedAt: null },
     });
     if (!doc) throw new NotFoundException('Document not found');
-    if (!text?.trim()) throw new BadRequestException('text is required for indexing');
+    const text = pastedText?.trim() ? pastedText : await this.textFromFile(doc);
 
     await this.prisma.document.update({
       where: { id: documentId },
@@ -145,7 +198,48 @@ export class DocumentsService {
     return { queued: true, documentId, status: 'PROCESSING' };
   }
 
+  /** Reads the uploaded file. A file we cannot read is marked FAILED with the reason. */
+  private async textFromFile(doc: { id: string; storageKey: string; mimeType: string }) {
+    try {
+      if (!canExtractText(doc.mimeType)) {
+        throw new BadRequestException('Text cannot be read from this file type. Paste it instead');
+      }
+      if ((await this.storage.size(doc.storageKey)) === null) {
+        throw new BadRequestException('The original file is not available. Paste the text instead');
+      }
+      const text = await extractText(await this.storage.read(doc.storageKey), doc.mimeType);
+      if (!text.trim()) {
+        throw new BadRequestException('No text found in this file. It may be a scan');
+      }
+      return text;
+    } catch (err) {
+      const known = err instanceof BadRequestException;
+      if (!known) this.logger.error(`Could not read document ${doc.id}: ${String(err)}`);
+      const message = known ? err.message : 'This file could not be read. It may be damaged';
+      await this.prisma.document.update({
+        where: { id: doc.id },
+        data: { status: 'FAILED', errorMessage: message },
+      });
+      throw new BadRequestException(message);
+    }
+  }
+
   async processIndex(workspaceId: string, documentId: string, text: string) {
+    try {
+      return await this.runIndex(workspaceId, documentId, text);
+    } catch (err) {
+      await this.prisma.document.updateMany({
+        where: { id: documentId, workspaceId },
+        data: {
+          status: 'FAILED',
+          errorMessage: (err instanceof Error ? err.message : 'Indexing failed').slice(0, 500),
+        },
+      });
+      throw err;
+    }
+  }
+
+  private async runIndex(workspaceId: string, documentId: string, text: string) {
     await this.usage.assertWithinQuota(workspaceId);
 
     const chunks = chunkText(text, 1200);
@@ -159,17 +253,16 @@ export class DocumentsService {
       })),
     });
 
-    const provider = this.provider();
-    const summaryResult = await provider.completeChat({
-      messages: [
+    const summaryResult = await this.complete(
+      [
         {
           role: 'system',
           content: 'Summarize the document for a busy professional. Use short bullets for key points.',
         },
         { role: 'user', content: text.slice(0, 12_000) },
       ],
-      maxTokens: 600,
-    });
+      600,
+    );
 
     const keywords = extractKeywords(text);
 
@@ -187,7 +280,7 @@ export class DocumentsService {
     await this.usage.recordTokens(workspaceId, summaryResult.usage.totalTokens, {
       documentId,
       action: 'index_summary',
-      provider: provider.name,
+      provider: summaryResult.provider,
     });
 
     return {
@@ -196,6 +289,7 @@ export class DocumentsService {
       summary: updated.summary,
       keywords: updated.keywords,
       chunkCount: chunks.length,
+      notice: summaryResult.notice,
     };
   }
 
@@ -213,9 +307,8 @@ export class DocumentsService {
         ? doc.chunks.map((c) => c.content).join('\n\n')
         : doc.searchText || doc.summary || `${doc.title}\n${doc.fileName}`;
 
-    const provider = this.provider();
-    const result = await provider.completeChat({
-      messages: [
+    const result = await this.complete(
+      [
         {
           role: 'system',
           content:
@@ -226,19 +319,20 @@ export class DocumentsService {
           content: `Document: ${doc.title}\n\nContext:\n${context.slice(0, 14000)}\n\nQuestion: ${question}`,
         },
       ],
-      maxTokens: 800,
-    });
+      800,
+    );
 
     await this.usage.recordTokens(workspaceId, result.usage.totalTokens, {
       documentId,
       action: 'ask',
-      provider: provider.name,
+      provider: result.provider,
     });
 
     return {
       answer: result.content,
       model: result.model,
-      provider: provider.name,
+      provider: result.provider,
+      notice: result.notice,
       usage: result.usage,
       citations: doc.chunks.slice(0, 3).map((c) => ({
         chunkIndex: c.chunkIndex,
@@ -256,8 +350,19 @@ export class DocumentsService {
       where: { id: documentId },
       data: { deletedAt: new Date() },
     });
+    await this.prisma.workspace.updateMany({
+      where: { id: workspaceId, storageUsedBytes: { gte: doc.sizeBytes } },
+      data: { storageUsedBytes: { decrement: doc.sizeBytes } },
+    });
+    await this.storage.remove(doc.storageKey).catch((err: unknown) => {
+      this.logger.error(`Could not delete file ${doc.storageKey}: ${String(err)}`);
+    });
     return { success: true };
   }
+}
+
+function isAllowedMime(mimeType: string): boolean {
+  return (ALLOWED_UPLOAD_MIME as readonly string[]).includes(mimeType);
 }
 
 function chunkText(text: string, size: number): string[] {

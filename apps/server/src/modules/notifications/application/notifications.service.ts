@@ -1,13 +1,31 @@
-import { Injectable, Optional } from '@nestjs/common';
-import { NotificationChannel, NotificationType, Prisma } from '@prisma/client';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { NotificationChannel, NotificationType } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { RealtimeGateway } from '../../../gateway/realtime.gateway';
+import { EmailService } from '../../auth/infrastructure/email.service';
 import { offsetMeta } from '../../../common/dto/pagination.dto';
+
+export type NotifyInput = {
+  userId: string;
+  workspaceId?: string;
+  type: NotificationType;
+  title: string;
+  body?: string;
+  /** In-app path to open, e.g. `/projects/<id>`. */
+  href?: string;
+  /** Also email the user, if they allow it. */
+  email?: boolean;
+};
 
 @Injectable()
 export class NotificationsService {
+  private readonly logger = new Logger(NotificationsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
+    private readonly email: EmailService,
+    private readonly config: ConfigService,
     @Optional() private readonly realtime?: RealtimeGateway,
   ) {}
 
@@ -72,18 +90,24 @@ export class NotificationsService {
     });
   }
 
-  async notify(input: {
-    userId: string;
-    workspaceId?: string;
-    type: NotificationType;
-    title: string;
-    body?: string;
-    data?: Prisma.InputJsonValue;
-    channel?: NotificationChannel;
-  }) {
+  /**
+   * Tell a user about something. Never throws: a failed notification must not
+   * fail the action that caused it.
+   */
+  async notify(input: NotifyInput): Promise<void> {
+    try {
+      await this.deliver(input);
+    } catch (err) {
+      this.logger.error(`Notification failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  private async deliver(input: NotifyInput) {
     const prefs = await this.getPreferences(input.userId);
-    if (!prefs.inAppEnabled) return null;
-    if (prefs.mutedTypes.includes(input.type)) return null;
+    if (prefs.mutedTypes.includes(input.type)) return;
+
+    if (input.email && prefs.emailEnabled) await this.sendEmail(input);
+    if (!prefs.inAppEnabled) return;
 
     const notification = await this.prisma.notification.create({
       data: {
@@ -92,12 +116,32 @@ export class NotificationsService {
         type: input.type,
         title: input.title,
         body: input.body,
-        data: input.data ?? {},
-        channel: input.channel ?? NotificationChannel.IN_APP,
+        data: input.href ? { href: input.href } : {},
+        channel: NotificationChannel.IN_APP,
       },
     });
 
     this.realtime?.emitNotification(input.userId, notification);
-    return notification;
+  }
+
+  private async sendEmail(input: NotifyInput) {
+    const user = await this.prisma.user.findFirst({
+      where: { id: input.userId, deletedAt: null },
+      select: { email: true },
+    });
+    if (!user) return;
+    try {
+      await this.email.send({
+        to: user.email,
+        ...this.email.notificationEmail({
+          title: input.title,
+          body: input.body,
+          link: `${this.config.get<string>('appUrl')}${input.href ?? '/notifications'}`,
+        }),
+      });
+    } catch (err) {
+      // The in-app notification should still be created.
+      this.logger.error(`Notification email failed: ${String(err)}`);
+    }
   }
 }

@@ -48,14 +48,12 @@ Stop generation: client aborts fetch; server cancels OpenAI stream via AbortCont
 ## 3. Document Upload → Index → Q&A
 
 ```
-1. POST /documents/presign → { uploadUrl, key }
-2. PUT file → S3
-3. POST /documents/confirm → Document row (status=PENDING)
-4. Enqueue document-index job
-5. Worker: download → parse (PDF/DOCX/CSV) → OCR if image
-6. Extract text → chunk → (optional) embeddings
-7. Update FTS vectors; status=READY
-8. User asks question → retrieve top-k chunks → LLM answer with citations
+1. POST /documents/presign → { uploadUrl, storageKey }
+2. PUT file → S3, or the API's disk when S3 is not configured
+3. POST /documents/confirm → checks the stored file and plan limit → Document row (status=PENDING)
+4. POST /documents/:id/index → API extracts text (PDF, DOCX, TXT, Markdown, CSV)
+5. Chunk + summarize now, or in the worker when sync=false; status=READY
+6. User asks question → first 8 chunks → LLM answer
 ```
 
 ---

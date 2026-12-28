@@ -9,9 +9,11 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { WorkspaceRole } from '@prisma/client';
 import { PERMISSIONS } from '@ai-workspace/shared';
 import { WorkspacesService } from '../application/workspaces.service';
 import {
+  AcceptInviteDto,
   CreateWorkspaceDto,
   InviteMemberDto,
   UpdateMemberRoleDto,
@@ -19,6 +21,7 @@ import {
   UpdateWorkspaceDto,
 } from './dto/workspace.dto';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
+import { CurrentWorkspaceRole } from '../../../common/decorators/workspace-role.decorator';
 import { RequirePermissions } from '../../../common/decorators/permissions.decorator';
 import { WorkspaceGuard } from '../../../common/guards/workspace.guard';
 import type { AuthUser } from '../../../common/types/auth-user';
@@ -105,7 +108,7 @@ export class WorkspacesController {
   @Post('invites/accept')
   acceptInvite(
     @CurrentUser() user: AuthUser,
-    @Body() body: { token: string },
+    @Body() body: AcceptInviteDto,
   ) {
     return this.workspaces.acceptInvite(user.id, user.email, body.token);
   }
@@ -116,10 +119,10 @@ export class WorkspacesController {
   updateRole(
     @Param('workspaceId') workspaceId: string,
     @Param('userId') userId: string,
-    @CurrentUser() user: AuthUser,
+    @CurrentWorkspaceRole() actorRole: WorkspaceRole,
     @Body() dto: UpdateMemberRoleDto,
   ) {
-    return this.workspaces.updateMemberRole(workspaceId, userId, dto, user.id);
+    return this.workspaces.updateMemberRole(workspaceId, userId, dto, actorRole);
   }
 
   @Delete(':workspaceId/members/:userId')

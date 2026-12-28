@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
 import { OAuthProvider } from '@prisma/client';
@@ -27,9 +27,10 @@ export class GoogleStrategy extends PassportStrategy(Strategy, 'google') {
     profile: Profile,
     done: VerifyCallback,
   ) {
-    const email = profile.emails?.[0]?.value;
+    // Accounts are linked by email, so only a verified address is safe to use.
+    const email = profile.emails?.find((e) => e.verified)?.value;
     if (!email) {
-      return done(new Error('Google account has no email'), undefined);
+      return done(new UnauthorizedException('Google account has no verified email'), undefined);
     }
 
     done(null, {

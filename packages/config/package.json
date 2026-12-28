@@ -13,5 +13,11 @@
     "eslint/**",
     "typescript/**",
     "tailwind/**"
-  ]
+  ],
+  "dependencies": {
+    "@eslint/eslintrc": "^3.3.7",
+    "@eslint/js": "^9.17.0",
+    "eslint-config-next": "^15.1.3",
+    "typescript-eslint": "^8.77.0"
+  }
 }

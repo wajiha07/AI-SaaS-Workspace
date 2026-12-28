@@ -19,6 +19,9 @@ services:
       APP_URL: ${APP_URL:-http://localhost}
       RUN_SEED: ${RUN_SEED:-false}
       SKIP_MIGRATE: ${SKIP_MIGRATE:-false}
+      UPLOAD_DIR: /data/uploads
+    volumes:
+      - aiwp_uploads:/data/uploads
     depends_on:
       postgres:
         condition: service_healthy
@@ -88,6 +91,9 @@ services:
       - web
     networks:
       - aiwp
+
+volumes:
+  aiwp_uploads:
 
 networks:
   aiwp:

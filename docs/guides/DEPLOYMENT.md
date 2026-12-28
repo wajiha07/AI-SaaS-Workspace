@@ -86,17 +86,58 @@ Worker command: `node dist/workers/main.js` (same image as API).
 
 ## 4. CI
 
-`.github/workflows/ci.yml`:
+`.github/workflows/ci.yml` runs on pull requests and on pushes to `main`:
 
-- lint + typecheck
-- unit tests
-- **docker build** (api + web images, no push by default)
+- lint, typecheck, unit tests
+- API and browser end-to-end tests with Postgres and Redis
+- Docker builds of the api and web images (not pushed)
 
-Optional: add a `deploy` workflow with registry push + Railway/Vercel deploy hooks when secrets are configured.
+See [TESTING.md](./TESTING.md) to run the same checks locally.
 
 ---
 
-## 5. Health & ops checks
+## 5. External services
+
+### File storage
+
+With `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_S3_BUCKET` set, files go to S3 (or an
+S3-compatible service, with `AWS_S3_ENDPOINT`). Without them they are stored on the API's disk in
+`UPLOAD_DIR`; Compose keeps that in the `aiwp_uploads` volume. Disk storage works with **one** API
+instance only, and hosts without a persistent disk lose the files on redeploy.
+
+Browsers upload straight to the bucket, so it needs this CORS rule (use your web address):
+
+```json
+[
+  {
+    "AllowedOrigins": ["https://app.example.com"],
+    "AllowedMethods": ["PUT", "GET"],
+    "AllowedHeaders": ["Content-Type"]
+  }
+]
+```
+
+The access key needs `s3:PutObject`, `s3:GetObject`, and `s3:DeleteObject` on the bucket's objects,
+and `s3:ListBucket` on the bucket (without it S3 answers 403 instead of 404 for a missing file).
+
+### Stripe
+
+Set `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_PRO`, and `STRIPE_PRICE_ENTERPRISE`,
+then point a webhook at `https://<your-host>/api/v1/webhooks/stripe` with these events:
+
+- `checkout.session.completed`
+- `customer.subscription.updated`, `customer.subscription.deleted`
+- `invoice.created`, `invoice.updated`, `invoice.finalized`, `invoice.paid`,
+  `invoice.payment_failed`, `invoice.voided`, `invoice.marked_uncollectible`
+
+### Email
+
+Set `RESEND_API_KEY` and `EMAIL_FROM`. Without a key no email is sent; the person who invites a
+member gets a link to share instead.
+
+---
+
+## 6. Health & ops checks
 
 ```bash
 curl -s http://localhost/api/v1/health/live
@@ -108,13 +149,13 @@ Swagger (compose): `http://localhost/docs`
 
 ---
 
-## 6. Security checklist before go-live
+## 7. Security checklist before go-live
 
 - [ ] Rotate `JWT_*` secrets (≥32 chars)
 - [ ] Disable demo seed (`RUN_SEED=false`)
 - [ ] Set real `APP_URL` / CORS origins
 - [ ] Configure Stripe webhook endpoint + secret
-- [ ] Lock down S3 bucket (private + presign only)
+- [ ] Keep the S3 bucket private and add its CORS rule
 - [ ] Enable HTTPS at the edge
 - [ ] Restrict Swagger in production if desired
 - [ ] Set Sentry DSNs
