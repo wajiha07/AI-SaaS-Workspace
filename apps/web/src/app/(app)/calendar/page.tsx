@@ -237,11 +237,11 @@ export default function CalendarPage() {
         </div>
 
         {overdueTasks.length > 0 && (
-          <div className="mt-4 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3">
-            <p className="text-xs font-medium uppercase tracking-wide text-amber-800 dark:text-amber-200">
+          <div className="mt-4 rounded-xl border border-warning/30 bg-warning/10 p-3">
+            <p className="text-xs font-medium uppercase tracking-wide text-warning">
               Overdue
             </p>
-            <div className="mt-2 flex gap-2 overflow-x-auto">
+            <div className="mt-2 grid auto-cols-[10rem] grid-flow-col gap-2 overflow-x-auto pb-1">
               {overdueTasks.slice(0, 8).map((task) => (
                 <TaskChip key={task.id} task={task} overdue onSelect={setSelectedId} />
               ))}
@@ -250,11 +250,11 @@ export default function CalendarPage() {
         )}
 
         {(unscheduled.data ?? []).length > 0 && (
-          <div className="mt-3 rounded-xl border border-border/70 p-3">
+          <div className="mt-3 rounded-xl border border-border p-3">
             <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              Unscheduled — drag onto a day
+              Unscheduled: drag onto a day
             </p>
-            <div className="mt-2 flex gap-2 overflow-x-auto">
+            <div className="mt-2 grid auto-cols-[10rem] grid-flow-col gap-2 overflow-x-auto pb-1">
               {(unscheduled.data ?? []).map((task) => (
                 <TaskChip key={task.id} task={task} onSelect={setSelectedId} />
               ))}
@@ -289,12 +289,14 @@ export default function CalendarPage() {
                     onClick={() => setDraftDay(day)}
                     className={cn(
                       'min-h-28 rounded-lg border p-2',
-                      sameDay(day, today) ? 'border-foreground' : 'border-border/60',
-                      inMonth || view === 'week' ? 'bg-card/50' : 'bg-transparent opacity-60',
-                      draftDay && sameDay(draftDay, day) && 'ring-1 ring-foreground',
+                      sameDay(day, today) ? 'border-primary' : 'border-border',
+                      inMonth || view === 'week' ? 'bg-card' : 'bg-transparent opacity-60',
+                      draftDay && sameDay(draftDay, day) && 'ring-1 ring-primary',
                     )}
                   >
-                    <p className="text-xs font-medium">{day.getDate()}</p>
+                    <p className={cn('text-xs font-medium', sameDay(day, today) && 'text-primary')}>
+                      {day.getDate()}
+                    </p>
                     <div className="mt-1 space-y-1">
                       {items.slice(0, view === 'week' ? 8 : 3).map((task) => (
                         <TaskChip key={task.id} task={task} onSelect={setSelectedId} />
@@ -311,7 +313,7 @@ export default function CalendarPage() {
         )}
       </div>
 
-      <aside className="w-full shrink-0 overflow-y-auto border-t border-border/80 p-4 lg:w-80 lg:border-l lg:border-t-0">
+      <aside className="w-full shrink-0 overflow-y-auto border-t border-border p-4 lg:w-80 lg:border-l lg:border-t-0">
         <h2 className="text-sm font-medium">
           {draftDay
             ? draftDay.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })
@@ -336,7 +338,7 @@ export default function CalendarPage() {
         </form>
 
         {selected && (
-          <div className="mt-6 space-y-3 border-t border-border/70 pt-4">
+          <div className="mt-6 space-y-3 border-t border-border pt-4">
             <p className="font-medium">{selected.title}</p>
             <p className="text-xs text-muted-foreground">
               {selected.project.name}
@@ -413,9 +415,9 @@ function TaskChip({
       }}
       title={`${task.title} · ${task.project.name}`}
       className={cn(
-        'block w-full truncate rounded px-1.5 py-0.5 text-left text-[11px]',
+        'block w-full min-w-20 truncate rounded px-1.5 py-1 text-left text-xs',
         task.status === 'DONE' && 'text-muted-foreground line-through',
-        late ? 'bg-amber-500/20' : 'bg-foreground/5 hover:bg-foreground/10',
+        late ? 'bg-warning/15 text-warning' : 'bg-primary/10 hover:bg-primary/20',
         task.priority === 'URGENT' && 'ring-1 ring-destructive',
       )}
     >

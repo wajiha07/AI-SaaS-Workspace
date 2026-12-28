@@ -64,7 +64,7 @@ export default function BillingSettingsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="rounded-xl border border-border/70 bg-card/70 p-6 shadow-soft backdrop-blur">
+      <div className="rounded-xl border border-border bg-card p-6 shadow-soft">
         <h2 className="text-lg font-semibold">Billing</h2>
         {usage.isLoading ? (
           <Skeleton className="mt-4 h-24 w-full" />
@@ -138,7 +138,7 @@ export default function BillingSettingsPage() {
             Refresh
           </Button>
         </div>
-        {err && <p className="mt-3 text-sm text-red-600">{err}</p>}
+        {err && <p className="mt-3 text-sm text-destructive">{err}</p>}
         <p className="mt-4 text-xs text-muted-foreground">
           Set STRIPE_SECRET_KEY + STRIPE_PRICE_PRO / STRIPE_PRICE_ENTERPRISE. Webhooks:
           POST /api/v1/webhooks/stripe
@@ -146,7 +146,7 @@ export default function BillingSettingsPage() {
       </div>
 
       {isOwner && (
-        <div className="rounded-xl border border-border/70 bg-card/70 p-6 shadow-soft">
+        <div className="rounded-xl border border-border bg-card p-6 shadow-soft">
           <h3 className="text-sm font-medium">Invoices</h3>
           <ul className="mt-3 space-y-2 text-sm">
             {(invoices.data ?? []).map((i) => (

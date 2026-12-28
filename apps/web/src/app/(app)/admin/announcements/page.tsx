@@ -32,7 +32,7 @@ export default function AdminAnnouncementsPage() {
 
   return (
     <div className="grid gap-6 lg:grid-cols-2">
-      <section className="rounded-xl border border-border/70 bg-card/70 p-5 shadow-soft">
+      <section className="rounded-xl border border-border bg-card p-5 shadow-soft">
         <h2 className="text-sm font-medium">New announcement</h2>
         <div className="mt-4 space-y-3">
           <Input
@@ -60,7 +60,7 @@ export default function AdminAnnouncementsPage() {
         {(list.data ?? []).map((a) => (
           <div
             key={a.id}
-            className="rounded-xl border border-border/70 bg-card/70 p-4 shadow-soft"
+            className="rounded-xl border border-border bg-card p-4 shadow-soft"
           >
             <div className="flex items-start justify-between gap-2">
               <div>

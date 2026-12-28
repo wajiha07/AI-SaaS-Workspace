@@ -8,9 +8,35 @@ import { Button, Input, Badge, Skeleton, Textarea, cn } from '@ai-workspace/ui';
 import { useAuthStore } from '@/stores/auth-store';
 import { projectApi, workspaceApi } from '@/lib/api';
 import { useRealtime } from '@/hooks/use-realtime';
-import { CalendarDays, Kanban, Timer } from 'lucide-react';
+import {
+  ArrowLeft,
+  CalendarDays,
+  Clock,
+  Kanban,
+  MessageSquare,
+  Plus,
+  Square,
+  Timer,
+  X,
+} from 'lucide-react';
+import { PRIORITY, TASK_STATUS, isOverdue, shortDate } from '@/lib/format';
+import { Avatar } from '@/components/layout/page';
 
 const COLUMNS = ['TODO', 'IN_PROGRESS', 'IN_REVIEW', 'DONE'] as const;
+
+const PRIORITIES = ['NONE', 'LOW', 'MEDIUM', 'HIGH', 'URGENT'] as const;
+
+const SELECT =
+  'mt-1.5 h-9 w-full rounded-md border border-input bg-card px-2 text-sm font-normal text-foreground';
+
+type ProjectData = Awaited<ReturnType<typeof projectApi.get>>;
+
+type TaskChange = {
+  taskId: string;
+  status?: string;
+  priority?: string;
+  assigneeId?: string | null;
+};
 
 type ViewMode = 'board' | 'calendar';
 
@@ -26,6 +52,7 @@ export default function ProjectBoardPage() {
   const [labelColor, setLabelColor] = useState('#6366f1');
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [comment, setComment] = useState('');
+  const [dragOver, setDragOver] = useState<string | null>(null);
   const { online, lastTaskEvent, joinProject } = useRealtime(workspace?.id);
 
   const project = useQuery({
@@ -82,12 +109,29 @@ export default function ProjectBoardPage() {
     enabled: Boolean(workspace?.id && selectedTaskId),
   });
 
-  const assign = useMutation({
-    mutationFn: ({ taskId, assigneeId }: { taskId: string; assigneeId: string | null }) =>
-      projectApi.updateTask(workspace!.id, taskId, { assigneeId }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['project', workspace?.id, params.projectId] });
+  const projectKey = ['project', workspace?.id, params.projectId];
+
+  /** Shown at once, and put back if the server refuses. */
+  const updateTask = useMutation({
+    mutationFn: ({ taskId, ...data }: TaskChange) =>
+      projectApi.updateTask(workspace!.id, taskId, data),
+    onMutate: async ({ taskId, status, priority }) => {
+      await qc.cancelQueries({ queryKey: projectKey });
+      const previous = qc.getQueryData<ProjectData>(projectKey);
+      qc.setQueryData<ProjectData>(projectKey, (current) =>
+        current && {
+          ...current,
+          tasks: current.tasks.map((task) =>
+            task.id === taskId
+              ? { ...task, status: status ?? task.status, priority: priority ?? task.priority }
+              : task,
+          ),
+        },
+      );
+      return { previous };
     },
+    onError: (_error, _change, context) => qc.setQueryData(projectKey, context?.previous),
+    onSettled: () => void qc.invalidateQueries({ queryKey: projectKey }),
   });
 
   const createTask = useMutation({
@@ -99,14 +143,6 @@ export default function ProjectBoardPage() {
     onSuccess: () => {
       setTitle('');
       setDueAt('');
-      void qc.invalidateQueries({ queryKey: ['project', workspace?.id, params.projectId] });
-    },
-  });
-
-  const moveTask = useMutation({
-    mutationFn: ({ taskId, status }: { taskId: string; status: string }) =>
-      projectApi.updateTask(workspace!.id, taskId, { status }),
-    onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['project', workspace?.id, params.projectId] });
     },
   });
@@ -179,6 +215,9 @@ export default function ProjectBoardPage() {
     },
   });
 
+  const month = new Date();
+  const leadingDays = new Date(month.getFullYear(), month.getMonth(), 1).getDay();
+
   const daysInMonth = useMemo(() => {
     const d = new Date();
     const count = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
@@ -196,221 +235,332 @@ export default function ProjectBoardPage() {
   }, [calendar.data]);
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border/80 px-6 py-4">
-        <div className="flex items-center gap-3">
-          <Link href="/projects" className="text-sm text-muted-foreground hover:text-foreground">
-            ← Projects
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3 md:px-6">
+        <div className="flex min-w-0 items-center gap-2">
+          <Link
+            href="/projects"
+            aria-label="All projects"
+            className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          >
+            <ArrowLeft className="size-4" />
           </Link>
-          <h1 className="font-display text-xl font-semibold tracking-tight">
+          <h1 className="truncate font-display text-lg font-semibold tracking-tight">
             {project.data?.name ?? 'Project'}
           </h1>
-          <span
-            className={cn('size-2 rounded-full', online ? 'bg-emerald-500' : 'bg-muted-foreground/40')}
-            title="Realtime"
+          <Badge tone={online ? 'success' : 'neutral'}>{online ? 'Live' : 'Offline'}</Badge>
+        </div>
+        <form
+          className="flex w-full gap-2 md:w-auto"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (title.trim()) createTask.mutate();
+          }}
+        >
+          <Input
+            placeholder="Add a task"
+            aria-label="Task title"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            className="min-w-0 md:w-56"
           />
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex rounded-md border border-border p-0.5">
-            <button
-              type="button"
-              className={cn(
-                'inline-flex items-center gap-1 rounded px-2 py-1 text-xs',
-                view === 'board' && 'bg-foreground text-background',
-              )}
-              onClick={() => setView('board')}
-            >
-              <Kanban className="size-3.5" /> Board
-            </button>
-            <button
-              type="button"
-              className={cn(
-                'inline-flex items-center gap-1 rounded px-2 py-1 text-xs',
-                view === 'calendar' && 'bg-foreground text-background',
-              )}
-              onClick={() => setView('calendar')}
-            >
-              <CalendarDays className="size-3.5" /> Calendar
-            </button>
-          </div>
-          <form
-            className="flex gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (title.trim()) createTask.mutate();
-            }}
-          >
-            <Input
-              placeholder="Add task"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              className="w-40"
-            />
-            <Input
-              type="date"
-              value={dueAt}
-              onChange={(e) => setDueAt(e.target.value)}
-              className="w-36"
-            />
-            <Button type="submit" disabled={!title.trim() || createTask.isPending}>
-              Add
-            </Button>
-          </form>
-        </div>
+          <Input
+            type="date"
+            aria-label="Due date"
+            value={dueAt}
+            onChange={(e) => setDueAt(e.target.value)}
+            className="w-36 shrink-0"
+          />
+          <Button type="submit" disabled={!title.trim() || createTask.isPending}>
+            <Plus /> Add
+          </Button>
+        </form>
       </header>
 
-      <div className="flex min-h-0 flex-1">
-        <div className="flex-1 overflow-auto p-6">
-          <div className="mb-4 flex flex-wrap items-center gap-2">
-            {(project.data?.sprints ?? []).map((s) => (
-              <Badge key={s.id} className={cn(s.isActive && 'bg-foreground text-background')}>
-                {s.name}
-                {s.isActive ? ' · active' : ''}
-              </Badge>
-            ))}
-            <form
-              className="flex gap-1"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (sprintName.trim()) createSprint.mutate();
-              }}
-            >
-              <Input
-                placeholder="New sprint"
-                value={sprintName}
-                onChange={(e) => setSprintName(e.target.value)}
-                className="h-8 w-32 text-xs"
-              />
-              <Button type="submit" size="sm" variant="outline">
-                Sprint
-              </Button>
-            </form>
-          </div>
+      <div className="flex flex-wrap items-center gap-2 px-4 pt-4 md:px-6">
+        <div className="flex rounded-md bg-secondary p-0.5">
+          {(['board', 'calendar'] as const).map((mode) => {
+            const Icon = mode === 'board' ? Kanban : CalendarDays;
+            return (
+              <button
+                key={mode}
+                type="button"
+                aria-pressed={view === mode}
+                className={cn(
+                  'inline-flex h-7 items-center gap-1.5 rounded px-2.5 text-xs font-medium capitalize transition-colors',
+                  view === mode
+                    ? 'bg-card text-foreground shadow-soft'
+                    : 'text-muted-foreground hover:text-foreground',
+                )}
+                onClick={() => setView(mode)}
+              >
+                <Icon className="size-3.5" /> {mode}
+              </button>
+            );
+          })}
+        </div>
+        {(project.data?.sprints ?? []).map((s) => (
+          <Badge key={s.id} tone={s.isActive ? 'primary' : 'neutral'} className="h-7">
+            {s.name}
+            {s.isActive ? ' · active' : ''}
+          </Badge>
+        ))}
+        <form
+          className="flex gap-1"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (sprintName.trim()) createSprint.mutate();
+          }}
+        >
+          <Input
+            placeholder="New sprint"
+            aria-label="New sprint name"
+            value={sprintName}
+            onChange={(e) => setSprintName(e.target.value)}
+            className="h-7 w-28 text-xs"
+          />
+          <Button
+            type="submit"
+            size="icon"
+            variant="ghost"
+            className="size-7"
+            aria-label="Create sprint"
+            disabled={!sprintName.trim() || createSprint.isPending}
+          >
+            <Plus />
+          </Button>
+        </form>
+      </div>
 
-          {view === 'board' && (
-            <div className="flex gap-4 overflow-x-auto">
-              {project.isLoading &&
-                COLUMNS.map((c) => <Skeleton key={c} className="h-64 min-w-[240px] flex-1" />)}
-              {COLUMNS.map((col) => (
-                <div
-                  key={col}
-                  className="flex min-w-[240px] flex-1 flex-col rounded-xl border border-border/70 bg-card/50 p-3 backdrop-blur"
-                >
-                  <div className="mb-3 flex items-center justify-between px-1">
-                    <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                      {col.replace('_', ' ')}
-                    </p>
-                    <Badge>{byStatus[col]?.length ?? 0}</Badge>
-                  </div>
-                  <div className="space-y-2">
-                    {(byStatus[col] ?? []).map((task) => (
-                      <div
-                        key={task.id}
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => setSelectedTaskId(task.id)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            setSelectedTaskId(task.id);
-                          }
-                        }}
+      {(createTask.error ?? updateTask.error ?? project.error) && (
+        <p className="px-4 pt-3 text-sm text-destructive md:px-6" role="alert">
+          {(createTask.error ?? updateTask.error ?? project.error)?.message}
+        </p>
+      )}
+
+      {view === 'board' && (
+        <div className="flex min-h-0 flex-1 snap-x scroll-px-4 gap-3 overflow-x-auto px-4 py-4 md:snap-none md:px-6">
+          {COLUMNS.map((col) => (
+            <section
+              key={col}
+              aria-label={TASK_STATUS[col]!.label}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragOver(col);
+              }}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragOver(null);
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragOver(null);
+                const taskId = e.dataTransfer.getData('text/task-id');
+                const task = project.data?.tasks.find((t) => t.id === taskId);
+                if (task && task.status !== col) updateTask.mutate({ taskId, status: col });
+              }}
+              className={cn(
+                'flex min-h-0 w-[80vw] max-w-xs shrink-0 snap-start flex-col rounded-xl bg-secondary/60 ring-inset transition-shadow md:w-auto md:min-w-60 md:max-w-none md:flex-1',
+                dragOver === col && 'ring-2 ring-primary',
+              )}
+            >
+              <h2 className="flex items-center gap-2 px-3 pb-2 pt-3 text-sm font-medium">
+                <span className={cn('size-2 rounded-full', TASK_STATUS[col]!.dot)} />
+                {TASK_STATUS[col]!.label}
+                <span className="text-xs font-normal tabular-nums text-muted-foreground">
+                  {byStatus[col]?.length ?? 0}
+                </span>
+              </h2>
+              <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-2 pt-0">
+                {project.isLoading && <Skeleton className="h-20 w-full" />}
+                {(byStatus[col] ?? []).map((task) => {
+                  const priority = PRIORITY[task.priority];
+                  const overdue = isOverdue(task);
+                  const comments = task._count?.comments ?? 0;
+                  return (
+                    <button
+                      key={task.id}
+                      type="button"
+                      draggable
+                      onDragStart={(e) => {
+                        e.dataTransfer.setData('text/task-id', task.id);
+                        e.dataTransfer.effectAllowed = 'move';
+                      }}
+                      onDragEnd={() => setDragOver(null)}
+                      onClick={() => setSelectedTaskId(task.id)}
+                      className={cn(
+                        'block w-full cursor-grab rounded-lg border bg-card p-3 text-left shadow-soft transition-colors active:cursor-grabbing',
+                        selectedTaskId === task.id
+                          ? 'border-primary'
+                          : 'border-border hover:border-primary/40',
+                      )}
+                    >
+                      {(task.labels ?? []).length > 0 && (
+                        <span className="mb-2 flex flex-wrap gap-x-2.5 gap-y-1">
+                          {task.labels.map(({ label }) => (
+                            <LabelDot key={label.id} label={label} />
+                          ))}
+                        </span>
+                      )}
+                      <span
                         className={cn(
-                          'w-full cursor-pointer rounded-lg border border-border/60 bg-background/80 p-3 text-left shadow-soft',
-                          selectedTaskId === task.id && 'border-foreground/40',
+                          'line-clamp-3 text-sm font-medium leading-snug',
+                          task.status === 'DONE' && 'text-muted-foreground',
                         )}
                       >
-                        <p className="text-sm font-medium">{task.title}</p>
-                        <div className="mt-1 flex flex-wrap gap-1">
+                        {task.title}
+                      </span>
+                      {(priority || task.dueAt || comments > 0 || task.assignee) && (
+                        <span className="mt-3 flex items-center gap-2.5 text-xs text-muted-foreground">
+                          {priority && <Badge tone={priority.tone}>{priority.label}</Badge>}
                           {task.dueAt && (
-                            <span className="text-[10px] text-muted-foreground">
-                              {new Date(task.dueAt).toLocaleDateString()}
-                            </span>
-                          )}
-                          {(task._count?.comments ?? 0) > 0 && (
-                            <span className="text-[10px] text-muted-foreground">
-                              {task._count.comments} comments
-                            </span>
-                          )}
-                        </div>
-                        <div className="mt-2 flex flex-wrap gap-1">
-                          {(task.labels ?? []).map(({ label }) => (
                             <span
-                              key={label.id}
-                              className="rounded px-1.5 py-0.5 text-[10px] font-medium text-white"
-                              style={{ backgroundColor: label.color }}
+                              className={cn(
+                                'inline-flex items-center gap-1',
+                                overdue && 'font-medium text-destructive',
+                              )}
                             >
-                              {label.name}
+                              <CalendarDays className="size-3.5" />
+                              {shortDate(task.dueAt)}
+                              {overdue && <span className="sr-only">overdue</span>}
                             </span>
-                          ))}
-                        </div>
-                        <div className="mt-2 flex flex-wrap gap-1">
-                          {COLUMNS.filter((c) => c !== task.status).map((next) => (
-                            <button
-                              key={next}
-                              type="button"
-                              className="rounded border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-accent"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                moveTask.mutate({ taskId: task.id, status: next });
-                              }}
-                            >
-                              → {next.replace('_', ' ')}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {view === 'calendar' && (
-            <div className="grid grid-cols-7 gap-2">
-              {daysInMonth.map((day) => (
-                <div
-                  key={day}
-                  className="min-h-24 rounded-lg border border-border/60 bg-card/40 p-2"
-                >
-                  <p className="text-xs font-medium text-muted-foreground">{day}</p>
-                  <div className="mt-1 space-y-1">
-                    {(tasksByDay[day] ?? []).map((t) => (
-                      <button
-                        key={t.id}
-                        type="button"
-                        className="block w-full truncate rounded bg-foreground/5 px-1 py-0.5 text-left text-[10px]"
-                        onClick={() => setSelectedTaskId(t.id)}
-                      >
-                        {t.title}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
+                          )}
+                          {comments > 0 && (
+                            <span className="inline-flex items-center gap-1">
+                              <MessageSquare className="size-3.5" />
+                              {comments}
+                            </span>
+                          )}
+                          {task.assignee && (
+                            <Avatar
+                              name={task.assignee.name}
+                              className="ml-auto size-6 text-[10px]"
+                            />
+                          )}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+                {project.isSuccess && byStatus[col]?.length === 0 && (
+                  <p className="px-1 py-6 text-center text-xs text-muted-foreground">
+                    Drop a task here
+                  </p>
+                )}
+              </div>
+            </section>
+          ))}
         </div>
+      )}
 
-        {selectedTask && (
-          <aside className="w-full max-w-sm shrink-0 overflow-y-auto border-l border-border/80 p-4">
-            <div className="flex items-start justify-between gap-2">
-              <h2 className="font-medium">{selectedTask.title}</h2>
-              <Button size="sm" variant="ghost" onClick={() => setSelectedTaskId(null)}>
-                Close
-              </Button>
-            </div>
-            <p className="mt-1 text-xs text-muted-foreground">{selectedTask.status}</p>
+      {view === 'calendar' && (
+        <div className="flex-1 overflow-auto px-4 py-4 md:px-6">
+          <h2 className="text-sm font-medium">
+            {month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}
+          </h2>
+          <div className="mt-3 grid min-w-[640px] grid-cols-7 gap-2">
+            {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((day) => (
+              <p key={day} className="text-center text-xs text-muted-foreground">
+                {day}
+              </p>
+            ))}
+            {daysInMonth.map((day) => (
+              <div
+                key={day}
+                style={day === 1 ? { gridColumnStart: leadingDays + 1 } : undefined}
+                className={cn(
+                  'min-h-24 rounded-lg border bg-card p-2',
+                  day === month.getDate() ? 'border-primary' : 'border-border',
+                )}
+              >
+                <p
+                  className={cn(
+                    'text-xs font-medium text-muted-foreground',
+                    day === month.getDate() && 'text-primary',
+                  )}
+                >
+                  {day}
+                </p>
+                <div className="mt-1 space-y-1">
+                  {(tasksByDay[day] ?? []).map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      className="block w-full truncate rounded bg-primary/10 px-1.5 py-1 text-left text-xs hover:bg-primary/20"
+                      onClick={() => setSelectedTaskId(t.id)}
+                    >
+                      {t.title}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
-            <label className="mt-4 block text-xs font-medium uppercase text-muted-foreground">
+      {selectedTask && (
+        <aside
+          aria-label="Task details"
+          className="absolute inset-y-0 right-0 z-10 w-full max-w-md animate-in slide-in-from-right-8 overflow-y-auto border-l border-border bg-card p-5 shadow-glass duration-200"
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setSelectedTaskId(null);
+          }}
+        >
+          <div className="flex items-start justify-between gap-3">
+            <h2 className="text-lg font-semibold leading-snug">{selectedTask.title}</h2>
+            <Button
+              size="icon"
+              variant="ghost"
+              className="-mr-2 -mt-1 shrink-0"
+              aria-label="Close"
+              autoFocus
+              onClick={() => setSelectedTaskId(null)}
+            >
+              <X />
+            </Button>
+          </div>
+
+          <div className="mt-5 grid grid-cols-2 gap-3 text-xs font-medium text-muted-foreground">
+            <label>
+              Status
+              <select
+                className={SELECT}
+                value={selectedTask.status}
+                onChange={(e) =>
+                  updateTask.mutate({ taskId: selectedTask.id, status: e.target.value })
+                }
+              >
+                {Object.entries(TASK_STATUS).map(([value, { label }]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Priority
+              <select
+                className={SELECT}
+                value={selectedTask.priority}
+                onChange={(e) =>
+                  updateTask.mutate({ taskId: selectedTask.id, priority: e.target.value })
+                }
+              >
+                {PRIORITIES.map((value) => (
+                  <option key={value} value={value}>
+                    {PRIORITY[value]?.label ?? 'None'}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="col-span-2">
               Assignee
               <select
-                className="mt-2 h-9 w-full rounded-md border border-border bg-background px-2 text-sm font-normal normal-case text-foreground"
+                className={SELECT}
                 value={selectedTask.assignee?.id ?? ''}
-                disabled={assign.isPending}
+                disabled={updateTask.isPending}
                 onChange={(e) =>
-                  assign.mutate({ taskId: selectedTask.id, assigneeId: e.target.value || null })
+                  updateTask.mutate({ taskId: selectedTask.id, assigneeId: e.target.value || null })
                 }
               >
                 <option value="">Unassigned</option>
@@ -421,119 +571,148 @@ export default function ProjectBoardPage() {
                 ))}
               </select>
             </label>
-            {assign.error && <p className="mt-1 text-xs text-destructive">{assign.error.message}</p>}
+          </div>
 
-            <div className="mt-4">
-              <p className="text-xs font-medium uppercase text-muted-foreground">Labels</p>
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {(labels.data ?? []).map((label) => {
-                  const on = selectedTask.labels.some((entry) => entry.label.id === label.id);
-                  return (
-                    <button
-                      key={label.id}
-                      type="button"
-                      disabled={toggleLabel.isPending}
-                      onClick={() => toggleLabel.mutate(label.id)}
-                      className={cn(
-                        'rounded-full px-2 py-0.5 text-[11px] font-medium text-white',
-                        on ? 'ring-2 ring-foreground ring-offset-1' : 'opacity-70',
-                      )}
-                      style={{ backgroundColor: label.color }}
-                    >
-                      {label.name}
-                    </button>
-                  );
-                })}
-                {(labels.data?.length ?? 0) === 0 && (
-                  <p className="text-xs text-muted-foreground">No labels yet</p>
-                )}
-              </div>
-              <form
-                className="mt-2 flex items-center gap-2"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (labelName.trim()) createLabel.mutate();
-                }}
-              >
-                <Input
-                  value={labelName}
-                  onChange={(e) => setLabelName(e.target.value)}
-                  placeholder="New label"
-                  className="h-8 text-xs"
-                />
-                <input
-                  type="color"
-                  aria-label="Label color"
-                  value={labelColor}
-                  onChange={(e) => setLabelColor(e.target.value)}
-                  className="h-8 w-8 shrink-0 cursor-pointer rounded border border-border bg-transparent"
-                />
-                <Button type="submit" size="sm" variant="outline" disabled={!labelName.trim()}>
-                  Add
-                </Button>
-              </form>
-            </div>
-
-            <div className="mt-4 flex gap-2">
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => startTimer.mutate()}
-                disabled={startTimer.isPending}
-              >
-                <Timer className="size-3.5" /> Start
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => stopTimer.mutate()}
-                disabled={stopTimer.isPending}
-              >
-                Stop
-              </Button>
-            </div>
-
-            <div className="mt-4 space-y-2">
-              <p className="text-xs font-medium uppercase text-muted-foreground">Time</p>
-              {(timeEntries.data ?? []).slice(0, 5).map((e) => (
-                <p key={e.id} className="text-xs text-muted-foreground">
-                  {e.durationMin ?? '…'} min · {new Date(e.startedAt).toLocaleString()}
-                </p>
-              ))}
-              {(timeEntries.data?.length ?? 0) === 0 && (
-                <p className="text-xs text-muted-foreground">No time logged</p>
+          <section className="mt-6">
+            <h3 className="text-sm font-medium">Labels</h3>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {(labels.data ?? []).map((label) => {
+                const on = selectedTask.labels.some((entry) => entry.label.id === label.id);
+                return (
+                  <button
+                    key={label.id}
+                    type="button"
+                    aria-pressed={on}
+                    disabled={toggleLabel.isPending}
+                    onClick={() => toggleLabel.mutate(label.id)}
+                    className={cn(
+                      'rounded-md border px-2 py-1 transition-colors',
+                      on
+                        ? 'border-primary bg-primary/10'
+                        : 'border-border text-muted-foreground hover:bg-accent',
+                    )}
+                  >
+                    <LabelDot label={label} />
+                  </button>
+                );
+              })}
+              {labels.data?.length === 0 && (
+                <p className="text-sm text-muted-foreground">No labels yet</p>
               )}
             </div>
+            <form
+              className="mt-2 flex items-center gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (labelName.trim()) createLabel.mutate();
+              }}
+            >
+              <Input
+                value={labelName}
+                onChange={(e) => setLabelName(e.target.value)}
+                placeholder="New label"
+                aria-label="New label name"
+                className="h-8 text-xs"
+              />
+              <input
+                type="color"
+                aria-label="Label color"
+                value={labelColor}
+                onChange={(e) => setLabelColor(e.target.value)}
+                className="size-8 shrink-0 cursor-pointer rounded border border-border bg-transparent"
+              />
+              <Button type="submit" size="sm" variant="outline" disabled={!labelName.trim()}>
+                Add
+              </Button>
+            </form>
+          </section>
 
-            <div className="mt-6 space-y-2">
-              <p className="text-xs font-medium uppercase text-muted-foreground">Comments</p>
+          <section className="mt-6">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-medium">Time</h3>
+              <div className="flex gap-1">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => startTimer.mutate()}
+                  disabled={startTimer.isPending}
+                >
+                  <Timer className="size-3.5" /> Start
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => stopTimer.mutate()}
+                  disabled={stopTimer.isPending}
+                >
+                  <Square className="size-3.5" /> Stop
+                </Button>
+              </div>
+            </div>
+            <div className="mt-2 space-y-1 text-sm text-muted-foreground">
+              {(timeEntries.data ?? []).slice(0, 5).map((e) => (
+                <p key={e.id} className="flex items-center gap-2">
+                  <Clock className="size-3.5" />
+                  {e.durationMin == null ? 'Running' : `${e.durationMin} min`}
+                  <span className="text-xs">{new Date(e.startedAt).toLocaleString()}</span>
+                </p>
+              ))}
+              {timeEntries.data?.length === 0 && <p>No time logged</p>}
+            </div>
+            {(startTimer.error ?? stopTimer.error) && (
+              <p className="mt-1 text-xs text-destructive">
+                {(startTimer.error ?? stopTimer.error)?.message}
+              </p>
+            )}
+          </section>
+
+          <section className="mt-6">
+            <h3 className="text-sm font-medium">Comments</h3>
+            <div className="mt-3 space-y-4">
               {(comments.data ?? []).map((c) => (
-                <div key={c.id} className="rounded-md border border-border/60 p-2 text-sm">
-                  <p className="text-xs text-muted-foreground">{c.author.name}</p>
-                  <p className="mt-0.5">{c.body}</p>
+                <div key={c.id} className="flex gap-3">
+                  <Avatar name={c.author.name} className="size-7" />
+                  <div className="min-w-0 text-sm">
+                    <p className="font-medium">{c.author.name}</p>
+                    <p className="whitespace-pre-wrap break-words">{c.body}</p>
+                  </div>
                 </div>
               ))}
-              <form
-                className="space-y-2"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (comment.trim()) addComment.mutate();
-                }}
-              >
-                <Textarea
-                  value={comment}
-                  onChange={(e) => setComment(e.target.value)}
-                  placeholder="Add a comment…"
-                  className="min-h-[64px]"
-                />
-                <Button type="submit" size="sm" disabled={!comment.trim()}>
-                  Comment
-                </Button>
-              </form>
             </div>
-          </aside>
-        )}
-      </div>
+            <form
+              className="mt-4 space-y-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (comment.trim()) addComment.mutate();
+              }}
+            >
+              <Textarea
+                value={comment}
+                onChange={(e) => setComment(e.target.value)}
+                placeholder="Add a comment"
+                aria-label="Comment"
+                className="min-h-[64px]"
+              />
+              <Button type="submit" size="sm" disabled={!comment.trim() || addComment.isPending}>
+                Comment
+              </Button>
+              {addComment.error && (
+                <p className="text-xs text-destructive">{addComment.error.message}</p>
+              )}
+            </form>
+          </section>
+        </aside>
+      )}
     </div>
+  );
+}
+
+/** The user picks the colour, so it stays out of the text to keep the name readable. */
+function LabelDot({ label }: { label: { name: string; color: string } }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 text-xs">
+      <span className="size-2 rounded-full" style={{ backgroundColor: label.color }} />
+      {label.name}
+    </span>
   );
 }

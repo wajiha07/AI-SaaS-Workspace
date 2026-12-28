@@ -25,7 +25,7 @@ export default function NotificationSettingsPage() {
   ] as const;
 
   return (
-    <div className="rounded-xl border border-border/70 bg-card/70 p-6 shadow-soft backdrop-blur">
+    <div className="rounded-xl border border-border bg-card p-6 shadow-soft">
       <h2 className="text-lg font-semibold">Notifications</h2>
       <p className="mt-1 text-sm text-muted-foreground">
         Control how AI Workspace reaches you
@@ -40,7 +40,7 @@ export default function NotificationSettingsPage() {
             return (
               <div
                 key={t.key}
-                className="flex items-center justify-between gap-4 border-b border-border/50 pb-4"
+                className="flex items-center justify-between gap-4 border-b border-border pb-4"
               >
                 <div>
                   <p className="text-sm font-medium">{t.label}</p>

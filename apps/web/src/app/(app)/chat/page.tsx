@@ -4,10 +4,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
-import { FolderPlus, Plus, Pin } from 'lucide-react';
+import { FolderPlus, MessageSquare, Pin, Plus } from 'lucide-react';
 import { Button, Input, Skeleton, cn } from '@ai-workspace/ui';
 import { useAuthStore } from '@/stores/auth-store';
 import { chatApi, chatFolderApi } from '@/lib/api';
+import { relativeTime } from '@/lib/format';
+import { EmptyState, PageHeader } from '@/components/layout/page';
 
 export default function ChatListPage() {
   const workspace = useAuthStore((s) => s.workspace);
@@ -56,17 +58,13 @@ export default function ChatListPage() {
   }, [chats.data, activeFolder]);
 
   return (
-    <div className="flex flex-1 flex-col p-6 md:p-8">
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <h1 className="font-display text-2xl font-semibold tracking-tight">AI Chat</h1>
-          <p className="text-sm text-muted-foreground">Folders, pins, and workspace conversations</p>
-        </div>
+    <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col p-4 md:p-8">
+      <PageHeader title="AI Chat" description="Your private conversations with the assistant">
         <Button onClick={() => create.mutate()} disabled={!workspace || create.isPending}>
           <Plus className="size-4" />
           New chat
         </Button>
-      </div>
+      </PageHeader>
 
       <div className="mt-6 flex flex-col gap-6 lg:flex-row">
         <aside className="w-full shrink-0 space-y-2 lg:w-56">
@@ -75,7 +73,7 @@ export default function ChatListPage() {
             onClick={() => setActiveFolder('all')}
             className={cn(
               'flex w-full rounded-md px-3 py-2 text-left text-sm',
-              activeFolder === 'all' ? 'bg-foreground text-background' : 'hover:bg-accent',
+              activeFolder === 'all' ? 'bg-primary/10 font-medium text-primary' : 'text-muted-foreground hover:bg-accent hover:text-foreground',
             )}
           >
             All chats
@@ -85,7 +83,7 @@ export default function ChatListPage() {
             onClick={() => setActiveFolder('unfiled')}
             className={cn(
               'flex w-full rounded-md px-3 py-2 text-left text-sm',
-              activeFolder === 'unfiled' ? 'bg-foreground text-background' : 'hover:bg-accent',
+              activeFolder === 'unfiled' ? 'bg-primary/10 font-medium text-primary' : 'text-muted-foreground hover:bg-accent hover:text-foreground',
             )}
           >
             Unfiled
@@ -97,7 +95,7 @@ export default function ChatListPage() {
               onClick={() => setActiveFolder(f.id)}
               className={cn(
                 'flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-sm',
-                activeFolder === f.id ? 'bg-foreground text-background' : 'hover:bg-accent',
+                activeFolder === f.id ? 'bg-primary/10 font-medium text-primary' : 'text-muted-foreground hover:bg-accent hover:text-foreground',
               )}
             >
               <span className="truncate">{f.name}</span>
@@ -113,37 +111,55 @@ export default function ChatListPage() {
           >
             <Input
               placeholder="New folder"
+              aria-label="New folder name"
               value={folderName}
               onChange={(e) => setFolderName(e.target.value)}
               className="h-8 text-xs"
             />
-            <Button type="submit" size="icon" variant="outline" className="size-8 shrink-0">
+            <Button type="submit" size="icon" variant="outline" className="size-8 shrink-0" aria-label="Create folder">
               <FolderPlus className="size-3.5" />
             </Button>
           </form>
         </aside>
 
-        <div className="min-w-0 flex-1 space-y-1">
-          {chats.isLoading &&
-            Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-12 w-full" />)}
-          {filtered.map((c) => (
-            <Link
-              key={c.id}
-              href={`/chat/${c.id}`}
-              className="flex items-center justify-between rounded-lg border border-transparent px-3 py-3 text-sm hover:border-border hover:bg-card/70"
-            >
-              <span className="font-medium">{c.title}</span>
-              {c.isPinned && (
-                <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-                  <Pin className="size-3" /> Pinned
-                </span>
-              )}
-            </Link>
-          ))}
-          {!chats.isLoading && filtered.length === 0 && (
-            <p className="rounded-lg border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
-              No chats in this folder yet.
-            </p>
+        <div className="min-w-0 flex-1">
+          {chats.isLoading && (
+            <div className="space-y-2">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <Skeleton key={i} className="h-12 w-full" />
+              ))}
+            </div>
+          )}
+          {filtered.length > 0 && (
+            <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
+              {filtered.map((c) => (
+                <li key={c.id}>
+                  <Link
+                    href={`/chat/${c.id}`}
+                    className="flex items-center gap-3 px-4 py-3 text-sm transition-colors hover:bg-accent"
+                  >
+                    <MessageSquare className="size-4 shrink-0 text-muted-foreground" />
+                    <span className="min-w-0 flex-1 truncate font-medium">{c.title}</span>
+                    {c.isPinned && (
+                      <Pin className="size-3.5 shrink-0 text-primary" aria-label="Pinned" />
+                    )}
+                    {c.lastMessageAt && (
+                      <span className="shrink-0 text-xs text-muted-foreground">
+                        {relativeTime(c.lastMessageAt)}
+                      </span>
+                    )}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+          {chats.isSuccess && filtered.length === 0 && (
+            <EmptyState icon={MessageSquare} title="No chats here yet">
+              Start a new chat to draft, plan, or turn an answer into tasks.
+            </EmptyState>
+          )}
+          {chats.isError && (
+            <p className="text-sm text-destructive">Could not load chats. Please try again.</p>
           )}
         </div>
       </div>

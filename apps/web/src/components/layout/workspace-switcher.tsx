@@ -48,7 +48,7 @@ export function WorkspaceSwitcher() {
         aria-expanded={open}
         aria-label="Switch workspace"
         onClick={() => setOpen(!open)}
-        className="flex w-full items-center gap-2 rounded-md border border-border/70 px-2.5 py-2 text-left text-sm hover:bg-accent"
+        className="flex w-full items-center gap-2 rounded-md border border-border bg-background px-2.5 py-2 text-left text-sm font-medium hover:bg-accent"
       >
         <span className="flex-1 truncate">{workspace?.name ?? 'Choose a workspace'}</span>
         <ChevronsUpDown className="size-3.5 text-muted-foreground" />
@@ -57,7 +57,7 @@ export function WorkspaceSwitcher() {
       {open && (
         <>
           <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} />
-          <div className="absolute inset-x-2 z-20 mt-1 rounded-md border border-border bg-card p-1 shadow-glass">
+          <div className="absolute inset-x-2 z-20 mt-1 rounded-md border border-border bg-popover p-1 shadow-glass">
             {list.isLoading && <p className="px-2 py-1.5 text-xs text-muted-foreground">Loading…</p>}
             {(list.data ?? []).map((w) => (
               <button
@@ -67,11 +67,11 @@ export function WorkspaceSwitcher() {
                 className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-accent"
               >
                 <span className="flex-1 truncate">{w.name}</span>
-                <Check className={cn('size-3.5', w.id !== workspace?.id && 'invisible')} />
+                <Check className={cn('size-3.5 text-primary', w.id !== workspace?.id && 'invisible')} />
               </button>
             ))}
             <form
-              className="mt-1 flex gap-1 border-t border-border/60 p-1 pt-2"
+              className="mt-1 flex gap-1 border-t border-border p-1 pt-2"
               onSubmit={(e) => {
                 e.preventDefault();
                 if (name.trim().length >= 2) create.mutate();

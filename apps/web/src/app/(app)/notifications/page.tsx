@@ -79,7 +79,7 @@ export default function NotificationsPage() {
               className={cn(
                 'block w-full rounded-xl border px-4 py-3 text-left',
                 item.readAt
-                  ? 'border-border/60 bg-card/40'
+                  ? 'border-border bg-card'
                   : 'border-foreground/20 bg-card shadow-soft',
               )}
             >

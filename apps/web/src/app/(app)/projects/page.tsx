@@ -3,10 +3,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useState } from 'react';
-import { Plus } from 'lucide-react';
+import { FolderKanban, Plus } from 'lucide-react';
 import { Button, Input, Skeleton } from '@ai-workspace/ui';
 import { useAuthStore } from '@/stores/auth-store';
 import { projectApi } from '@/lib/api';
+import { plural } from '@/lib/format';
+import { EmptyState, PageHeader } from '@/components/layout/page';
 
 export default function ProjectsPage() {
   const workspace = useAuthStore((s) => s.workspace);
@@ -28,14 +30,10 @@ export default function ProjectsPage() {
   });
 
   return (
-    <div className="flex-1 p-6 md:p-8">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="font-display text-2xl font-semibold tracking-tight">Projects</h1>
-          <p className="text-sm text-muted-foreground">Boards and tasks for your team</p>
-        </div>
+    <div className="mx-auto w-full max-w-6xl flex-1 p-4 md:p-8">
+      <PageHeader title="Projects" description="Boards and tasks for your team">
         <form
-          className="flex gap-2"
+          className="flex w-full gap-2 sm:w-auto"
           onSubmit={(e) => {
             e.preventDefault();
             if (name.trim()) create.mutate();
@@ -45,14 +43,15 @@ export default function ProjectsPage() {
             placeholder="New project name"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            className="w-56"
+            aria-label="New project name"
+            className="sm:w-56"
           />
           <Button type="submit" disabled={!name.trim() || create.isPending}>
             <Plus className="size-4" />
             Create
           </Button>
         </form>
-      </div>
+      </PageHeader>
 
       {create.error && <p className="mt-3 text-sm text-destructive">{create.error.message}</p>}
 
@@ -63,16 +62,26 @@ export default function ProjectsPage() {
           <Link
             key={p.id}
             href={`/projects/${p.id}`}
-            className="rounded-xl border border-border/70 bg-card/70 p-5 shadow-soft backdrop-blur transition hover:border-foreground/20"
+            className="group flex min-h-32 flex-col rounded-xl border border-border bg-card p-5 shadow-soft transition-colors hover:border-primary/40"
           >
-            <h2 className="font-medium">{p.name}</h2>
-            <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">
-              {p.description || 'No description'}
+            <h2 className="font-medium group-hover:text-primary">{p.name}</h2>
+            {p.description && (
+              <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{p.description}</p>
+            )}
+            <p className="mt-auto pt-4 text-xs text-muted-foreground">
+              {plural(p._count.tasks, 'task')}
             </p>
-            <p className="mt-4 text-xs text-muted-foreground">{p._count.tasks} tasks</p>
           </Link>
         ))}
       </div>
+      {projects.data?.length === 0 && (
+        <EmptyState icon={FolderKanban} title="No projects yet">
+          Name your first project above to get a board for its tasks.
+        </EmptyState>
+      )}
+      {projects.isError && (
+        <p className="text-sm text-destructive">Could not load projects. Please try again.</p>
+      )}
     </div>
   );
 }

@@ -42,10 +42,6 @@ const principles = [
 export default function AboutPage() {
   return (
     <main className="relative min-h-screen">
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-slate-200 via-background to-background dark:from-slate-800/50"
-      />
       <MarketingHeader />
 
       <section className="mx-auto w-full max-w-6xl px-6 pb-16 pt-16">
@@ -61,7 +57,7 @@ export default function AboutPage() {
 
       <section className="mx-auto grid w-full max-w-6xl gap-4 px-6 pb-16 md:grid-cols-3">
         {surfaces.map((item) => (
-          <article key={item.title} className="rounded-xl border border-border/70 bg-card/70 p-5 shadow-soft backdrop-blur">
+          <article key={item.title} className="rounded-xl border border-border bg-card p-5 shadow-soft">
             <h2 className="text-sm font-semibold">{item.title}</h2>
             <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{item.body}</p>
           </article>
@@ -72,7 +68,7 @@ export default function AboutPage() {
         <h2 className="font-display text-2xl font-semibold tracking-tight">How we think about it</h2>
         <ol className="mt-6 grid gap-4 md:grid-cols-3">
           {principles.map((item, index) => (
-            <li key={item.title} className="rounded-xl border border-border/70 p-5">
+            <li key={item.title} className="rounded-xl border border-border p-5">
               <p className="text-xs font-medium tracking-wide text-muted-foreground">
                 0{index + 1}
               </p>
@@ -84,9 +80,9 @@ export default function AboutPage() {
       </section>
 
       <section className="mx-auto w-full max-w-6xl px-6 pb-20">
-        <div className="rounded-2xl border border-border/70 bg-foreground px-8 py-10 text-background">
+        <div className="rounded-2xl bg-primary px-8 py-10 text-primary-foreground">
           <h2 className="font-display text-3xl font-semibold tracking-tight">Open a workspace</h2>
-          <p className="mt-2 max-w-lg text-sm text-background/70">
+          <p className="mt-2 max-w-lg text-sm text-primary-foreground/80">
             Create an account, invite the people who need it, and set the AI memory the whole
             workspace should follow.
           </p>
@@ -100,7 +96,7 @@ export default function AboutPage() {
               <Button
                 size="lg"
                 variant="outline"
-                className="border-background/30 bg-transparent text-background hover:bg-background/10 hover:text-background"
+                className="border-primary-foreground/40 bg-transparent text-primary-foreground hover:bg-primary-foreground/10 hover:text-primary-foreground"
               >
                 See plans
               </Button>

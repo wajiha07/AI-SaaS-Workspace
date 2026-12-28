@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Badge, Button, Skeleton, Textarea, Input } from '@ai-workspace/ui';
+import { documentStatus } from '@/lib/format';
 import { useAuthStore } from '@/stores/auth-store';
 import { documentApi } from '@/lib/api';
 
@@ -51,6 +52,8 @@ export default function DocumentDetailPage() {
     onSuccess: (data) => setAnswer(data.answer),
   });
 
+  const status = documentStatus(doc.data?.status);
+
   return (
     <div className="mx-auto max-w-3xl space-y-6 p-6 md:p-8">
       <Link href="/documents" className="text-sm text-muted-foreground hover:text-foreground">
@@ -60,13 +63,13 @@ export default function DocumentDetailPage() {
       {doc.isLoading ? (
         <Skeleton className="h-32 w-full" />
       ) : (
-        <div className="rounded-xl border border-border/70 bg-card/70 p-6 shadow-soft">
+        <div className="rounded-xl border border-border bg-card p-6 shadow-soft">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <h1 className="text-2xl font-semibold tracking-tight">{doc.data?.title}</h1>
               <p className="text-sm text-muted-foreground">{doc.data?.fileName}</p>
             </div>
-            <Badge>{doc.data?.status === 'PENDING' ? 'STORED' : doc.data?.status}</Badge>
+            <Badge tone={status.tone}>{status.label}</Badge>
           </div>
           <div className="mt-4 flex gap-2">
             <Button
@@ -111,7 +114,7 @@ export default function DocumentDetailPage() {
         </div>
       )}
 
-      <section className="rounded-xl border border-border/70 bg-card/70 p-5 shadow-soft">
+      <section className="rounded-xl border border-border bg-card p-5 shadow-soft">
         <h2 className="text-sm font-medium">Index / summarize</h2>
         <p className="mt-1 text-xs text-muted-foreground">
           Leave this empty to read the uploaded file again, or paste text to use instead.
@@ -131,11 +134,11 @@ export default function DocumentDetailPage() {
         </Button>
         {index.error && <p className="mt-2 text-sm text-destructive">{index.error.message}</p>}
         {index.data?.notice && (
-          <p className="mt-2 text-sm text-amber-800 dark:text-amber-200">{index.data.notice}</p>
+          <p className="mt-2 text-sm text-warning">{index.data.notice}</p>
         )}
       </section>
 
-      <section className="rounded-xl border border-border/70 bg-card/70 p-5 shadow-soft">
+      <section className="rounded-xl border border-border bg-card p-5 shadow-soft">
         <h2 className="text-sm font-medium">Ask this document</h2>
         <div className="mt-3 flex gap-2">
           <Input
@@ -152,7 +155,7 @@ export default function DocumentDetailPage() {
         </div>
         {ask.error && <p className="mt-2 text-sm text-destructive">{ask.error.message}</p>}
         {ask.data?.notice && (
-          <p className="mt-2 text-sm text-amber-800 dark:text-amber-200">{ask.data.notice}</p>
+          <p className="mt-2 text-sm text-warning">{ask.data.notice}</p>
         )}
         {answer && (
           <div className="mt-4 whitespace-pre-wrap rounded-lg bg-muted/40 p-4 text-sm">{answer}</div>

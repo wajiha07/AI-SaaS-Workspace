@@ -44,7 +44,7 @@ function VerifyEmail() {
 
 export default function VerifyEmailPage() {
   return (
-    <div className="rounded-2xl border border-border/80 bg-card/80 p-8 shadow-glass backdrop-blur-xl">
+    <div className="rounded-2xl border border-border bg-card p-8 shadow-glass">
       <h1 className="font-display text-2xl font-semibold tracking-tight">Verify email</h1>
       <Suspense>
         <VerifyEmail />

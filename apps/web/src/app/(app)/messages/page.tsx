@@ -1,10 +1,12 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Hash, Plus, SendHorizontal } from 'lucide-react';
 import { Button, Input, Skeleton, cn } from '@ai-workspace/ui';
 import { useAuthStore } from '@/stores/auth-store';
 import { messageApi } from '@/lib/api';
+import { Avatar } from '@/components/layout/page';
 import { useRealtime } from '@/hooks/use-realtime';
 
 export default function MessagesPage() {
@@ -55,32 +57,40 @@ export default function MessagesPage() {
     },
   });
 
+  const bottomRef = useRef<HTMLDivElement>(null);
+  const items = messages.data?.items ?? [];
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ block: 'end' });
+  }, [items.length, channelId]);
+
   const active = channels.data?.find((channel) => channel.id === channelId);
 
   return (
-    <div className="flex h-full min-h-0">
-      <aside className="flex w-64 shrink-0 flex-col border-r border-border/80 p-4">
-        <h1 className="font-display text-lg font-semibold">Messages</h1>
-        <p className="mt-1 text-xs text-muted-foreground">Team channels, separate from AI chat</p>
-        <div className="mt-4 space-y-1 overflow-y-auto">
-          {channels.isLoading && <Skeleton className="h-8 w-full" />}
+    <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+      <aside className="flex shrink-0 flex-col gap-3 border-b border-border p-3 md:w-60 md:border-b-0 md:border-r">
+        <h1 className="hidden px-2 pt-1 font-display text-base font-semibold md:block">Channels</h1>
+        <div className="flex gap-1 overflow-x-auto md:flex-col md:overflow-y-auto md:overflow-x-visible">
+          {channels.isLoading && <Skeleton className="h-9 w-full" />}
           {(channels.data ?? []).map((channel) => (
             <button
               key={channel.id}
               type="button"
+              aria-current={channel.id === channelId ? 'true' : undefined}
               onClick={() => setChannelId(channel.id)}
               className={cn(
-                'flex w-full items-center justify-between rounded-md px-2 py-2 text-left text-sm',
-                channel.id === channelId ? 'bg-foreground text-background' : 'hover:bg-accent',
+                'flex h-9 shrink-0 items-center gap-2 rounded-md px-2.5 text-left text-sm transition-colors',
+                channel.id === channelId
+                  ? 'bg-primary/10 font-medium text-primary'
+                  : 'text-muted-foreground hover:bg-accent hover:text-foreground',
               )}
             >
-              <span className="truncate">#{channel.name}</span>
-              <span className="text-[10px] opacity-70">{channel._count.messages}</span>
+              <Hash className="size-3.5 shrink-0" />
+              <span className="truncate">{channel.name}</span>
             </button>
           ))}
         </div>
         <form
-          className="mt-3 flex gap-1"
+          className="hidden gap-1 md:flex"
           onSubmit={(e) => {
             e.preventDefault();
             if (channelName.trim()) createChannel.mutate();
@@ -89,38 +99,90 @@ export default function MessagesPage() {
           <Input
             value={channelName}
             onChange={(e) => setChannelName(e.target.value)}
-            placeholder="new-channel"
+            placeholder="New channel"
+            aria-label="New channel name"
             className="h-8 text-xs"
           />
-          <Button type="submit" size="sm" variant="outline">
-            Add
+          <Button
+            type="submit"
+            size="icon"
+            variant="outline"
+            className="size-8 shrink-0"
+            aria-label="Create channel"
+            disabled={!channelName.trim() || createChannel.isPending}
+          >
+            <Plus />
           </Button>
         </form>
+        {createChannel.error && (
+          <p className="px-1 text-xs text-destructive">{createChannel.error.message}</p>
+        )}
       </aside>
 
-      <section className="flex min-w-0 flex-1 flex-col">
-        <header className="border-b border-border/80 px-6 py-4">
-          <h2 className="font-medium">{active ? `#${active.name}` : 'Select a channel'}</h2>
+      <section className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <header className="border-b border-border px-4 py-3 md:px-6">
+          <h2 className="text-sm font-semibold">{active ? `#${active.name}` : 'Select a channel'}</h2>
           {active?.description && (
             <p className="text-xs text-muted-foreground">{active.description}</p>
           )}
         </header>
-        <div className="flex-1 space-y-3 overflow-y-auto px-6 py-4">
+        <div className="flex-1 overflow-y-auto px-4 py-4 md:px-6">
           {messages.isLoading && <Skeleton className="h-16 w-full" />}
-          {(messages.data?.items ?? []).map((message) => (
-            <div key={message.id} className="rounded-lg border border-border/60 bg-card/60 px-3 py-2">
-              <p className="text-xs text-muted-foreground">
-                {message.author.name} · {new Date(message.createdAt).toLocaleString()}
-              </p>
-              <p className="mt-1 whitespace-pre-wrap text-sm">{message.body}</p>
-            </div>
-          ))}
-          {!messages.isLoading && (messages.data?.items.length ?? 0) === 0 && channelId && (
-            <p className="text-sm text-muted-foreground">No messages yet.</p>
+          {items.map((message, i) => {
+            const prev = items[i - 1];
+            const at = new Date(message.createdAt);
+            const newDay = !prev || new Date(prev.createdAt).toDateString() !== at.toDateString();
+            // Messages sent in a row by one person share a single name and avatar.
+            const grouped =
+              !newDay &&
+              prev?.author.id === message.author.id &&
+              at.getTime() - new Date(prev.createdAt).getTime() < 5 * 60_000;
+            return (
+              <div key={message.id}>
+                {newDay && (
+                  <div className="my-4 flex items-center gap-3 text-xs text-muted-foreground first:mt-0">
+                    <span className="h-px flex-1 bg-border" />
+                    {at.toLocaleDateString(undefined, { dateStyle: 'medium' })}
+                    <span className="h-px flex-1 bg-border" />
+                  </div>
+                )}
+                <div className={cn('flex gap-3', grouped ? 'mt-0.5' : 'mt-4')}>
+                  {grouped ? (
+                    <span className="w-8 shrink-0" />
+                  ) : (
+                    <Avatar name={message.author.name} />
+                  )}
+                  <div className="min-w-0 max-w-prose">
+                    {!grouped && (
+                      <p className="text-sm font-medium">
+                        {message.author.name}{' '}
+                        <time
+                          dateTime={message.createdAt}
+                          className="ml-1 text-xs font-normal text-muted-foreground"
+                        >
+                          {at.toLocaleTimeString(undefined, { timeStyle: 'short' })}
+                        </time>
+                      </p>
+                    )}
+                    <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">
+                      {message.body}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+          {messages.isSuccess && items.length === 0 && (
+            <p className="text-sm text-muted-foreground">No messages yet. Say hello.</p>
           )}
+          {messages.isError && (
+            <p className="text-sm text-destructive">Could not load messages. Please try again.</p>
+          )}
+          <div ref={bottomRef} />
         </div>
+        {send.error && <p className="px-6 pb-2 text-sm text-destructive">{send.error.message}</p>}
         <form
-          className="flex gap-2 border-t border-border/80 p-4"
+          className="flex gap-2 border-t border-border p-3 md:px-6"
           onSubmit={(e) => {
             e.preventDefault();
             if (body.trim() && channelId) send.mutate();
@@ -130,10 +192,16 @@ export default function MessagesPage() {
             value={body}
             onChange={(e) => setBody(e.target.value)}
             placeholder={channelId ? `Message #${active?.name ?? 'channel'}` : 'Pick a channel'}
+            aria-label="Message"
+            className="h-10"
             disabled={!channelId}
           />
-          <Button type="submit" disabled={!body.trim() || !channelId || send.isPending}>
-            Send
+          <Button
+            type="submit"
+            className="h-10"
+            disabled={!body.trim() || !channelId || send.isPending}
+          >
+            <SendHorizontal /> Send
           </Button>
         </form>
       </section>

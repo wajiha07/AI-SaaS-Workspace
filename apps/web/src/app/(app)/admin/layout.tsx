@@ -36,7 +36,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   return (
     <AdminGate>
       <div className="flex min-h-0 flex-1 flex-col">
-        <div className="border-b border-border/80 px-6 py-4">
+        <div className="border-b border-border px-6 py-4">
           <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
             Platform
           </p>
@@ -54,7 +54,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                   className={cn(
                     'inline-flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs transition-colors',
                     active
-                      ? 'bg-foreground text-background'
+                      ? 'bg-primary/10 font-medium text-primary'
                       : 'text-muted-foreground hover:bg-accent hover:text-foreground',
                   )}
                 >

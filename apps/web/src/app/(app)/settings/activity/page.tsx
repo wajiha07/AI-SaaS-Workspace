@@ -15,7 +15,7 @@ export default function ActivitySettingsPage() {
   });
 
   return (
-    <div className="rounded-xl border border-border/70 bg-card/70 p-6 shadow-soft">
+    <div className="rounded-xl border border-border bg-card p-6 shadow-soft">
       <h2 className="text-lg font-semibold">Activity</h2>
       <p className="mt-1 text-sm text-muted-foreground">
         Recent changes in {workspace?.name ?? 'this workspace'}.
@@ -29,7 +29,7 @@ export default function ActivitySettingsPage() {
         {activity.isLoading &&
           Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-14 w-full" />)}
         {(activity.data ?? []).map((item) => (
-          <article key={item.id} className="rounded-lg border border-border/60 px-3 py-2">
+          <article key={item.id} className="rounded-lg border border-border px-3 py-2">
             <div className="flex items-center justify-between gap-3">
               <p className="text-sm">{item.summary}</p>
               <time className="shrink-0 text-[11px] text-muted-foreground">

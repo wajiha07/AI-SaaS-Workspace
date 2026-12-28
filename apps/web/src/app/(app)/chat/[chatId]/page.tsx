@@ -32,6 +32,12 @@ type LocalMessage = {
 
 const MODELS = ['gpt-4o', 'gpt-4o-mini', 'gpt-4.1-mini'];
 
+const STARTERS = [
+  'Draft a project plan with milestones',
+  'Summarize these meeting notes:',
+  'Write a status update for the team',
+];
+
 export default function ChatDetailPage() {
   const params = useParams<{ chatId: string }>();
   const workspace = useAuthStore((s) => s.workspace);
@@ -302,17 +308,17 @@ export default function ChatDetailPage() {
   });
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <header className="flex items-center gap-3 border-b border-border/80 px-6 py-4">
+    <div className="flex min-h-0 flex-1 flex-col">
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 py-2.5 md:px-6">
         <Link href="/chat" className="text-sm text-muted-foreground hover:text-foreground">
           ← Chats
         </Link>
-        <h1 className="truncate font-medium">{chat.data?.title ?? 'Chat'}</h1>
+        <h1 className="min-w-0 flex-1 truncate text-sm font-semibold">{chat.data?.title ?? 'Chat'}</h1>
         <div className="ml-auto flex items-center gap-2">
           <span
             className={cn(
               'size-2 rounded-full',
-              online ? 'bg-emerald-500' : 'bg-muted-foreground/40',
+              online ? 'bg-success' : 'bg-muted-foreground/40',
             )}
             title={online ? 'Realtime connected' : 'Realtime offline'}
           />
@@ -320,6 +326,7 @@ export default function ChatDetailPage() {
             <Badge className="font-normal">{presence.length} online</Badge>
           )}
           <select
+            aria-label="Model"
             className="h-8 rounded-md border border-border bg-background px-2 text-xs"
             value={chat.data?.model || 'gpt-4o'}
             onChange={(e) => {
@@ -341,16 +348,19 @@ export default function ChatDetailPage() {
               {lastUsage.model} · {lastUsage.totalTokens} tokens
             </Badge>
           )}
-          <Button type="button" size="sm" variant="ghost" onClick={() => togglePin.mutate()}>
+          <Button type="button" size="sm" variant="ghost" aria-label="Pin chat" title="Pin chat" onClick={() => togglePin.mutate()}>
             <Pin className="size-3.5" />
           </Button>
-          <Button type="button" size="sm" variant="ghost" onClick={() => void exportChat()}>
+          <Button type="button" size="sm" variant="ghost" aria-label="Export chat" title="Export chat" onClick={() => void exportChat()}>
             <Download className="size-3.5" />
           </Button>
           <Button
             type="button"
             size="sm"
             variant="ghost"
+            aria-label="Chat settings"
+            title="Chat settings"
+            aria-expanded={showSettings}
             onClick={() => setShowSettings((v) => !v)}
           >
             <Settings2 className="size-3.5" />
@@ -359,7 +369,7 @@ export default function ChatDetailPage() {
       </header>
 
       {showSettings && (
-        <div className="border-b border-border/80 bg-card/50 px-6 py-4">
+        <div className="border-b border-border bg-card px-6 py-4">
           <div className="mx-auto max-w-3xl space-y-3">
             <label className="text-xs font-medium text-muted-foreground">System prompt</label>
             <Textarea
@@ -411,19 +421,37 @@ export default function ChatDetailPage() {
         </div>
       )}
 
-      <div className="flex-1 space-y-4 overflow-y-auto px-6 py-6">
+      <div className="flex-1 overflow-y-auto px-4 py-6 md:px-6">
+        <div className="mx-auto max-w-3xl space-y-6">
         {chat.isLoading && <Skeleton className="h-24 w-full" />}
+        {chat.isSuccess && localMessages.length === 0 && (
+          <div className="pt-[12vh]">
+            <h2 className="font-display text-xl font-semibold tracking-tight">
+              What are you working on?
+            </h2>
+            <div className="mt-4 grid gap-2 sm:grid-cols-3">
+              {STARTERS.map((starter) => (
+                <button
+                  key={starter}
+                  type="button"
+                  onClick={() => onComposerChange(starter)}
+                  className="rounded-lg border border-border bg-card p-3 text-left text-sm transition-colors hover:border-primary/40"
+                >
+                  {starter}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         {localMessages.map((m) => (
           <div
             key={m.id}
             className={cn(
-              'group max-w-3xl rounded-xl px-4 py-3 text-sm leading-relaxed',
-              m.role === 'USER'
-                ? 'ml-auto bg-foreground text-background'
-                : 'border border-border/70 bg-card/80 shadow-soft',
+              'group text-sm leading-relaxed',
+              m.role === 'USER' && 'ml-auto w-fit max-w-[85%] rounded-xl bg-primary/10 px-4 py-2.5',
             )}
           >
-            <p className="mb-1 text-[10px] uppercase tracking-wide opacity-60">{m.role}</p>
+            <p className="sr-only">{m.role === 'USER' ? 'You' : 'Assistant'}</p>
             {m.role === 'ASSISTANT' ? (
               <>
                 {m.pending && !m.content ? (
@@ -437,7 +465,7 @@ export default function ChatDetailPage() {
                   <span className="ml-0.5 inline-block h-3 w-1.5 animate-pulse bg-foreground/50 align-middle" />
                 ) : null}
                 {!m.pending && m.content && (
-                  <div className="mt-2 flex gap-1 opacity-0 transition group-hover:opacity-100">
+                  <div className="-ml-3 mt-1 flex gap-1 text-muted-foreground transition-opacity focus-within:opacity-100 group-hover:opacity-100 lg:opacity-0">
                     <Button
                       type="button"
                       size="sm"
@@ -485,33 +513,35 @@ export default function ChatDetailPage() {
         )}
         {notice && (
           <div
-            className="mx-auto max-w-3xl rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-900 dark:text-amber-100"
+            className="mx-auto max-w-3xl rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-warning"
             role="status"
           >
             {notice}
           </div>
         )}
         {error && (
-          <p className="mx-auto max-w-3xl text-sm text-red-600" role="alert">
+          <p className="mx-auto max-w-3xl text-sm text-destructive" role="alert">
             {error}
           </p>
         )}
         <div ref={bottomRef} />
+        </div>
       </div>
 
       <form
-        className="border-t border-border/80 p-4"
+        className="px-4 pb-4 md:px-6"
         onSubmit={(e) => {
           e.preventDefault();
           void handleSend();
         }}
       >
-        <div className="mx-auto flex max-w-3xl gap-2">
+        <div className="mx-auto flex max-w-3xl items-end gap-2 rounded-xl border border-input bg-card p-2 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30">
           <Textarea
             value={content}
             onChange={(e) => onComposerChange(e.target.value)}
             placeholder="Message…  /tasks turns the last reply into project tasks"
-            className="min-h-[52px] resize-none"
+            aria-label="Message"
+            className="min-h-[44px] resize-none border-0 bg-transparent focus-visible:ring-0"
             disabled={streaming}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) {
@@ -521,11 +551,11 @@ export default function ChatDetailPage() {
             }}
           />
           {streaming ? (
-            <Button type="button" size="icon" variant="outline" onClick={() => abortRef.current?.abort()}>
+            <Button type="button" size="icon" variant="outline" aria-label="Stop" onClick={() => abortRef.current?.abort()}>
               <Square className="size-4" />
             </Button>
           ) : (
-            <Button type="submit" size="icon" disabled={!content.trim()}>
+            <Button type="submit" size="icon" aria-label="Send" disabled={!content.trim()}>
               <Send className="size-4" />
             </Button>
           )}

@@ -36,7 +36,7 @@ export default function AdminOverviewPage() {
           <Link
             key={c.label}
             href={c.href}
-            className="rounded-xl border border-border/70 bg-card/70 p-5 shadow-soft backdrop-blur transition hover:border-foreground/20"
+            className="rounded-xl border border-border bg-card p-5 shadow-soft transition hover:border-primary/40"
           >
             <p className="text-sm text-muted-foreground">{c.label}</p>
             <p className="mt-2 text-2xl font-semibold tracking-tight">
@@ -47,7 +47,7 @@ export default function AdminOverviewPage() {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-3">
-        <section className="rounded-xl border border-border/70 bg-card/70 p-5 shadow-soft backdrop-blur lg:col-span-2">
+        <section className="rounded-xl border border-border bg-card p-5 shadow-soft lg:col-span-2">
           <h2 className="text-sm font-medium">Signups (30 days)</h2>
           <div className="mt-4 h-56">
             {dash.isLoading ? (
@@ -80,7 +80,7 @@ export default function AdminOverviewPage() {
           </div>
         </section>
 
-        <section className="rounded-xl border border-border/70 bg-card/70 p-5 shadow-soft backdrop-blur">
+        <section className="rounded-xl border border-border bg-card p-5 shadow-soft">
           <h2 className="text-sm font-medium">Plan mix</h2>
           <ul className="mt-4 space-y-3 text-sm">
             {['FREE', 'PRO', 'ENTERPRISE'].map((plan) => (
@@ -90,7 +90,7 @@ export default function AdminOverviewPage() {
               </li>
             ))}
           </ul>
-          <dl className="mt-6 space-y-2 border-t border-border/60 pt-4 text-sm">
+          <dl className="mt-6 space-y-2 border-t border-border pt-4 text-sm">
             <div className="flex justify-between">
               <dt className="text-muted-foreground">Chats</dt>
               <dd>{d?.chats ?? 0}</dd>

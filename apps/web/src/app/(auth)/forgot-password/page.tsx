@@ -35,7 +35,7 @@ export default function ForgotPasswordPage() {
     <motion.div
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      className="rounded-2xl border border-border/80 bg-card/80 p-8 shadow-glass backdrop-blur-xl"
+      className="rounded-2xl border border-border bg-card p-8 shadow-glass"
     >
       <h1 className="font-display text-2xl font-semibold tracking-tight">Reset password</h1>
       <p className="mt-1 text-sm text-muted-foreground">We will email you a reset link</p>

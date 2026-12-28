@@ -7,6 +7,8 @@ import { Button, Textarea } from '@ai-workspace/ui';
 import { useAuthStore } from '@/stores/auth-store';
 import { aiApi } from '@/lib/api';
 
+const EXAMPLES = ['What is overdue?', 'Which risks do our documents mention?', 'Who is working on what?'];
+
 export default function AskPage() {
   const workspace = useAuthStore((s) => s.workspace);
   const [question, setQuestion] = useState('');
@@ -34,8 +36,24 @@ export default function AskPage() {
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
             placeholder="What is still open on the launch?"
+            aria-label="Question"
             className="min-h-[96px]"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) e.currentTarget.form?.requestSubmit();
+            }}
           />
+          <div className="flex flex-wrap gap-2">
+            {EXAMPLES.map((example) => (
+              <button
+                key={example}
+                type="button"
+                onClick={() => setQuestion(example)}
+                className="rounded-md border border-border bg-card px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+              >
+                {example}
+              </button>
+            ))}
+          </div>
           <Button type="submit" disabled={!question.trim() || ask.isPending || !workspace}>
             {ask.isPending ? 'Asking…' : 'Ask'}
           </Button>
@@ -48,14 +66,14 @@ export default function AskPage() {
         )}
 
         {ask.data?.notice && (
-          <p className="mt-4 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-200">
+          <p className="mt-4 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-warning">
             {ask.data.notice}
           </p>
         )}
 
         {ask.data && (
           <div className="mt-6 space-y-4">
-            <article className="rounded-xl border border-border/70 bg-card/70 p-5 text-sm leading-relaxed whitespace-pre-wrap">
+            <article className="rounded-xl border border-border bg-card p-5 text-sm leading-relaxed whitespace-pre-wrap">
               {ask.data.answer}
             </article>
             <div>
@@ -70,7 +88,7 @@ export default function AskPage() {
                     <li key={`${source.type}-${source.id}`}>
                       <Link
                         href={source.href}
-                        className="block rounded-lg border border-border/60 px-3 py-2 hover:bg-accent"
+                        className="block rounded-lg border border-border px-3 py-2 hover:bg-accent"
                       >
                         <p className="text-sm font-medium">
                           [{index + 1}] {source.title}

@@ -37,7 +37,7 @@ export default function AiMemoryPage() {
   });
 
   return (
-    <div className="rounded-xl border border-border/70 bg-card/70 p-6 shadow-soft backdrop-blur">
+    <div className="rounded-xl border border-border bg-card p-6 shadow-soft">
       <h2 className="text-lg font-semibold">Workspace AI memory</h2>
       <p className="mt-1 text-sm text-muted-foreground">
         Instructions every chat in this workspace follows — tone, product facts, and what the team should never invent.

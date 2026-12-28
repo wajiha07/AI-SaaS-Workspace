@@ -7,7 +7,7 @@ import { Badge, Button, Input, Skeleton } from '@ai-workspace/ui';
 import { authApi } from '@/lib/api';
 import { useAuthStore } from '@/stores/auth-store';
 
-const CARD = 'rounded-xl border border-border/70 bg-card/70 p-6 shadow-soft backdrop-blur';
+const CARD = 'rounded-xl border border-border bg-card p-6 shadow-soft';
 
 export default function SecuritySettingsPage() {
   return (

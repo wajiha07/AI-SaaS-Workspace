@@ -3,6 +3,6 @@ export { Button, buttonVariants } from './components/button';
 export { Input } from './components/input';
 export { Textarea } from './components/textarea';
 export { Label } from './components/label';
-export { Badge } from './components/badge';
+export { Badge, type BadgeTone } from './components/badge';
 export { Separator } from './components/separator';
 export { Skeleton } from './components/skeleton';

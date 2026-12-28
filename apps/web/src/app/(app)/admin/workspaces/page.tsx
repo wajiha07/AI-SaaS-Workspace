@@ -36,9 +36,9 @@ export default function AdminWorkspacesPage() {
         <p className="text-xs text-muted-foreground">{workspaces.data?.total ?? 0} workspaces</p>
       </div>
 
-      <div className="overflow-x-auto rounded-xl border border-border/70 bg-card/70 shadow-soft">
+      <div className="overflow-x-auto rounded-xl border border-border bg-card shadow-soft">
         <table className="w-full min-w-[800px] text-left text-sm">
-          <thead className="border-b border-border/70 text-xs text-muted-foreground">
+          <thead className="border-b border-border text-xs text-muted-foreground">
             <tr>
               <th className="px-4 py-3 font-medium">Workspace</th>
               <th className="px-4 py-3 font-medium">Owner</th>

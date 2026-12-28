@@ -14,9 +14,9 @@ export default function AdminLogsPage() {
 
   return (
     <div className="space-y-4">
-      <div className="overflow-x-auto rounded-xl border border-border/70 bg-card/70 shadow-soft">
+      <div className="overflow-x-auto rounded-xl border border-border bg-card shadow-soft">
         <table className="w-full min-w-[720px] text-left text-sm">
-          <thead className="border-b border-border/70 text-xs text-muted-foreground">
+          <thead className="border-b border-border text-xs text-muted-foreground">
             <tr>
               <th className="px-4 py-3 font-medium">When</th>
               <th className="px-4 py-3 font-medium">Actor</th>

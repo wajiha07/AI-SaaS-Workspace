@@ -70,8 +70,8 @@ export default function AiStudioPage() {
               onClick={() => setMode(m.id)}
               className={`rounded-lg border px-3 py-2 text-left text-sm transition ${
                 mode === m.id
-                  ? 'border-foreground bg-foreground text-background'
-                  : 'border-border hover:bg-accent'
+                  ? 'border-primary bg-primary/10 text-primary'
+                  : 'border-border bg-card hover:border-primary/40'
               }`}
             >
               <p className="font-medium">{m.label}</p>
@@ -104,18 +104,18 @@ export default function AiStudioPage() {
               )}
             </div>
             {generate.data?.notice && (
-              <p className="text-sm text-amber-700 dark:text-amber-300" role="status">
+              <p className="text-sm text-warning" role="status">
                 {generate.data.notice}
               </p>
             )}
             {generate.isError && (
-              <p className="text-sm text-red-600">
+              <p className="text-sm text-destructive">
                 {(generate.error as Error).message || 'Generation failed'}
               </p>
             )}
           </div>
 
-          <div className="rounded-xl border border-border/70 bg-card/70 p-4 shadow-soft">
+          <div className="rounded-xl border border-border bg-card p-4 shadow-soft">
             <div className="mb-2 flex items-center justify-between">
               <p className="text-xs font-medium uppercase text-muted-foreground">Output</p>
               {output && (
@@ -171,7 +171,7 @@ export default function AiStudioPage() {
               <button
                 key={t.id}
                 type="button"
-                className="rounded-lg border border-border/70 bg-card/50 p-3 text-left hover:border-foreground/20"
+                className="rounded-lg border border-border bg-card p-3 text-left hover:border-primary/40"
                 onClick={() => {
                   setInput(t.content);
                   setTplContent(t.content);

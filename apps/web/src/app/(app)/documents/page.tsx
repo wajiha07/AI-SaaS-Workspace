@@ -7,6 +7,8 @@ import { ALLOWED_UPLOAD_MIME } from '@ai-workspace/shared';
 import { Badge, Button, Skeleton } from '@ai-workspace/ui';
 import { useAuthStore } from '@/stores/auth-store';
 import { documentApi } from '@/lib/api';
+import { documentStatus, formatBytes, relativeTime } from '@/lib/format';
+import { EmptyState, PageHeader } from '@/components/layout/page';
 import { FileText, Upload } from 'lucide-react';
 
 export default function DocumentsPage() {
@@ -32,14 +34,11 @@ export default function DocumentsPage() {
   });
 
   return (
-    <div className="flex-1 p-6 md:p-8">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="font-display text-2xl font-semibold tracking-tight">Documents</h1>
-          <p className="text-sm text-muted-foreground">
-            PDF, Word (.docx), text, Markdown, and CSV files are summarized. Up to 25 MB.
-          </p>
-        </div>
+    <div className="mx-auto w-full max-w-6xl flex-1 p-4 md:p-8">
+      <PageHeader
+        title="Documents"
+        description="PDF, Word (.docx), text, Markdown, and CSV files are summarized. Up to 25 MB."
+      >
         {workspace?.role !== 'GUEST' && (
           <Button disabled={!workspace || upload.isPending} onClick={() => input.current?.click()}>
             <Upload className="size-4" />
@@ -58,36 +57,56 @@ export default function DocumentsPage() {
             if (file) upload.mutate(file);
           }}
         />
-      </div>
+      </PageHeader>
       {upload.error && <p className="mt-3 text-sm text-destructive">{upload.error.message}</p>}
       {upload.data?.notice && (
-        <p className="mt-3 text-sm text-amber-800 dark:text-amber-200">{upload.data.notice}</p>
+        <p className="mt-3 text-sm text-warning">{upload.data.notice}</p>
       )}
 
-      <div className="mt-6 space-y-2">
-        {docs.isLoading &&
-          Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-14 w-full" />)}
-        {(docs.data ?? []).map((d) => (
-          <Link
-            key={d.id}
-            href={`/documents/${d.id}`}
-            className="flex items-center gap-3 rounded-xl border border-border/70 bg-card/70 px-4 py-3 shadow-soft backdrop-blur"
-          >
-            <FileText className="size-4 text-muted-foreground" />
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium">{d.title}</p>
-              <p className="truncate text-xs text-muted-foreground">{d.fileName}</p>
-            </div>
-            <Badge>{d.status === 'PENDING' ? 'STORED' : d.status}</Badge>
-          </Link>
-        ))}
+      <div className="mt-6">
+        {docs.isLoading && (
+          <div className="space-y-2">
+            {Array.from({ length: 3 }).map((_, i) => (
+              <Skeleton key={i} className="h-14 w-full" />
+            ))}
+          </div>
+        )}
+        {(docs.data?.length ?? 0) > 0 && (
+          <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
+            {docs.data!.map((d) => {
+              const status = documentStatus(d.status);
+              return (
+                <li key={d.id}>
+                  <Link
+                    href={`/documents/${d.id}`}
+                    className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-accent"
+                  >
+                    <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-secondary text-muted-foreground">
+                      <FileText className="size-4" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium">{d.title}</p>
+                      <p className="truncate text-xs text-muted-foreground">
+                        {d.fileName} · {formatBytes(Number(d.sizeBytes))}
+                      </p>
+                    </div>
+                    <span className="hidden text-xs text-muted-foreground sm:block">
+                      {relativeTime(d.createdAt)}
+                    </span>
+                    <Badge tone={status.tone}>{status.label}</Badge>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        )}
         {docs.isError && (
           <p className="text-sm text-destructive">Could not load documents. Please try again.</p>
         )}
         {docs.isSuccess && (docs.data?.length ?? 0) === 0 && (
-          <p className="rounded-xl border border-dashed border-border p-10 text-center text-sm text-muted-foreground">
-            No documents yet.
-          </p>
+          <EmptyState icon={FileText} title="No documents yet.">
+            Upload a file to get a summary and ask questions about it.
+          </EmptyState>
         )}
       </div>
     </div>

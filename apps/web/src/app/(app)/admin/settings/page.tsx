@@ -7,7 +7,7 @@ export default function AdminSettingsPage() {
   const user = useAuthStore((s) => s.user);
 
   return (
-    <div className="max-w-xl space-y-4 rounded-xl border border-border/70 bg-card/70 p-6 shadow-soft">
+    <div className="max-w-xl space-y-4 rounded-xl border border-border bg-card p-6 shadow-soft">
       <h2 className="text-sm font-medium">Platform admin session</h2>
       <dl className="space-y-3 text-sm">
         <div className="flex justify-between gap-4">

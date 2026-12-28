@@ -7,7 +7,7 @@ export default function ProfileSettingsPage() {
   const user = useAuthStore((s) => s.user);
 
   return (
-    <div className="rounded-xl border border-border/70 bg-card/70 p-6 shadow-soft backdrop-blur">
+    <div className="rounded-xl border border-border bg-card p-6 shadow-soft">
       <h2 className="text-lg font-semibold">Profile</h2>
       <dl className="mt-4 space-y-3 text-sm">
         <div className="flex justify-between gap-4">

@@ -284,7 +284,7 @@ pnpm --filter @ai-workspace/server start:worker
 
 ### Test
 
-মোট ৩১টি unit test, ১৫টি API e2e test ও ৩টি browser test আছে। GitHub-এ push বা pull request করলে CI সব চালায়। লোকালি চালানোর নিয়ম: [guides/TESTING.md](./guides/TESTING.md)।
+মোট ৩১টি unit test, ১৫টি API e2e test ও ৫টি browser test আছে। GitHub-এ push বা pull request করলে CI সব চালায়। লোকালি চালানোর নিয়ম: [guides/TESTING.md](./guides/TESTING.md)।
 
 ## ১২. নতুন ডেভেলপার কোথা থেকে শুরু করবেন
 

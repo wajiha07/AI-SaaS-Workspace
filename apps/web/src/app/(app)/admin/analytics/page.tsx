@@ -27,7 +27,7 @@ export default function AdminAnalyticsPage() {
   return (
     <div className="space-y-6">
       <div className="grid gap-6 lg:grid-cols-2">
-        <section className="rounded-xl border border-border/70 bg-card/70 p-5 shadow-soft">
+        <section className="rounded-xl border border-border bg-card p-5 shadow-soft">
           <h2 className="text-sm font-medium">User signups</h2>
           <div className="mt-4 h-56">
             {analytics.isLoading ? (
@@ -59,7 +59,7 @@ export default function AdminAnalyticsPage() {
           </div>
         </section>
 
-        <section className="rounded-xl border border-border/70 bg-card/70 p-5 shadow-soft">
+        <section className="rounded-xl border border-border bg-card p-5 shadow-soft">
           <h2 className="text-sm font-medium">Subscriptions by plan</h2>
           <div className="mt-4 h-56">
             {analytics.isLoading ? (
@@ -86,7 +86,7 @@ export default function AdminAnalyticsPage() {
         </section>
       </div>
 
-      <section className="rounded-xl border border-border/70 bg-card/70 p-5 shadow-soft">
+      <section className="rounded-xl border border-border bg-card p-5 shadow-soft">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-medium">Top workspaces by AI tokens</h2>
           <span className="text-xs text-muted-foreground">

@@ -35,7 +35,7 @@ export default function WorkspaceSettingsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="rounded-xl border border-border/70 bg-card/70 p-6 shadow-soft backdrop-blur">
+      <div className="rounded-xl border border-border bg-card p-6 shadow-soft">
         <h2 className="text-lg font-semibold">Workspace</h2>
         <dl className="mt-4 space-y-3 text-sm">
           <div className="flex justify-between gap-4">
@@ -61,7 +61,7 @@ export default function WorkspaceSettingsPage() {
         </dl>
       </div>
 
-      <div className="rounded-xl border border-border/70 bg-card/70 p-6 shadow-soft">
+      <div className="rounded-xl border border-border bg-card p-6 shadow-soft">
         <h3 className="text-sm font-medium">Members</h3>
         {members.isLoading ? (
           <Skeleton className="mt-3 h-16 w-full" />
@@ -81,7 +81,7 @@ export default function WorkspaceSettingsPage() {
       </div>
 
       {canInvite && (
-        <div className="rounded-xl border border-border/70 bg-card/70 p-6 shadow-soft">
+        <div className="rounded-xl border border-border bg-card p-6 shadow-soft">
           <h3 className="text-sm font-medium">Invite member</h3>
           <div className="mt-3 flex gap-2">
             <Input

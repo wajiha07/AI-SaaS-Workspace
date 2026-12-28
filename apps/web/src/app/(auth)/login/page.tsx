@@ -111,7 +111,7 @@ function LoginForm() {
     <motion.div
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      className="rounded-2xl border border-border/80 bg-card/80 p-8 shadow-glass backdrop-blur-xl"
+      className="rounded-2xl border border-border bg-card p-8 shadow-glass"
     >
       <h1 className="font-display text-2xl font-semibold tracking-tight">Welcome back</h1>
       <p className="mt-1 text-sm text-muted-foreground">Sign in to AI Workspace Pro</p>
@@ -136,7 +136,7 @@ function LoginForm() {
             {loading ? 'Signing in…' : 'Sign in'}
           </Button>
           {(providers.google || providers.github) && (
-            <div className="space-y-2 border-t border-border/60 pt-4">
+            <div className="space-y-2 border-t border-border pt-4">
               {providers.google && (
                 <Button
                   type="button"

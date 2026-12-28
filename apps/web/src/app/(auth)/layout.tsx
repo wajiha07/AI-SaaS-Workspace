@@ -1,16 +1,21 @@
+import Link from 'next/link';
+import { APP_NAME } from '@ai-workspace/shared';
+import { BrandMark } from '@/components/layout/brand-mark';
 import { ThemeToggle } from '@/components/layout/theme-toggle';
 
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-background px-4">
-      <div className="absolute right-4 top-4">
+    <div className="flex min-h-dvh flex-col bg-background px-4 pb-16">
+      <header className="flex items-center justify-between py-4">
+        <Link href="/" className="flex items-center gap-2.5 text-sm font-semibold">
+          <BrandMark />
+          {APP_NAME}
+        </Link>
         <ThemeToggle />
+      </header>
+      <div className="flex flex-1 items-center justify-center">
+        <div className="w-full max-w-md">{children}</div>
       </div>
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-slate-200/80 via-background to-background dark:from-slate-800/30"
-      />
-      <div className="relative w-full max-w-md">{children}</div>
     </div>
   );
 }

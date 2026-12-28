@@ -33,7 +33,7 @@ test('a new user gets a workspace and can upload, open, and delete a document', 
     buffer: Buffer.from('The launch is planned for the first week of March.'),
   });
   const row = page.getByRole('link', { name: /plan\.txt/ });
-  await expect(row).toContainText('READY');
+  await expect(row).toContainText('Ready');
 
   await row.click();
   await expect(page).toHaveURL(/\/documents\/.+/);
@@ -95,4 +95,45 @@ test('two-factor sign-in, and ?next= cannot leave the site', async ({ page }) =>
   await page.getByLabel('Authentication code').fill(authenticator.generate(secret));
   await page.getByRole('button', { name: 'Verify' }).click();
   await expect(page).toHaveURL('/dashboard');
+});
+
+test('a task can be dragged to another column and edited', async ({ page }) => {
+  await register(page, 'Bo');
+  await page.goto('/projects');
+  await page.getByLabel('New project name').fill('Launch');
+  await page.getByRole('button', { name: 'Create' }).click();
+  await page.getByRole('link', { name: /Launch/ }).click();
+
+  await page.getByLabel('Task title').fill('Finalize pricing');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  const column = (name: string) => page.getByRole('region', { name, exact: true });
+  const card = (name: string) => column(name).getByRole('button', { name: /Finalize pricing/ });
+  await card('To do').dragTo(column('Done'));
+  await expect(card('Done')).toBeVisible();
+  await expect(card('To do')).toHaveCount(0);
+
+  await card('Done').click();
+  const saved = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.ok());
+  await page.getByLabel('Priority').selectOption('HIGH');
+  await saved;
+
+  await page.reload();
+  await expect(card('Done')).toContainText('High');
+});
+
+test('on a phone the menu opens as a drawer and signs out from the account menu', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await register(page, 'Mia');
+  await expect(page.getByRole('link', { name: 'Projects', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Open menu' }).click();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Projects' }).click();
+  await expect(page).toHaveURL(/\/projects$/);
+  await expect(page.getByRole('dialog', { name: 'Menu' })).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Open menu' }).click();
+  await page.getByRole('button', { name: 'Account menu' }).last().click();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page).toHaveURL(/\/login$/);
 });

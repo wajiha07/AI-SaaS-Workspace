@@ -80,10 +80,6 @@ const questions = [
 export default function PricingPage() {
   return (
     <main className="relative min-h-screen">
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-slate-200 via-background to-background dark:from-slate-800/50"
-      />
       <MarketingHeader />
 
       <section className="mx-auto w-full max-w-6xl px-6 pb-16 pt-16">
@@ -103,16 +99,16 @@ export default function PricingPage() {
             key={plan.name}
             className={`flex flex-col rounded-2xl border p-6 ${
               plan.featured
-                ? 'border-foreground bg-foreground text-background shadow-soft'
-                : 'border-border/70 bg-card/70 shadow-soft backdrop-blur'
+                ? 'border-primary bg-card shadow-soft ring-1 ring-primary'
+                : 'border-border bg-card shadow-soft'
             }`}
           >
             <h2 className="text-lg font-semibold">{plan.name}</h2>
             <p className={`mt-4 font-display text-4xl font-semibold tracking-tight`}>{plan.price}</p>
-            <p className={`mt-1 text-sm ${plan.featured ? 'text-background/70' : 'text-muted-foreground'}`}>
+            <p className={`mt-1 text-sm text-muted-foreground`}>
               {plan.period}
             </p>
-            <p className={`mt-4 text-sm ${plan.featured ? 'text-background/80' : 'text-muted-foreground'}`}>
+            <p className={`mt-4 text-sm text-muted-foreground`}>
               {plan.blurb}
             </p>
             <ul className="mt-6 space-y-2 text-sm">
@@ -125,7 +121,7 @@ export default function PricingPage() {
             <Link href={plan.href} className="mt-8">
               <Button
                 className="w-full"
-                variant={plan.featured ? 'secondary' : 'default'}
+                variant={plan.featured ? 'default' : 'outline'}
               >
                 {plan.cta}
               </Button>
@@ -150,7 +146,7 @@ export default function PricingPage() {
         <h2 className="font-display text-2xl font-semibold tracking-tight">Questions</h2>
         <div className="mt-6 grid gap-4 md:grid-cols-3">
           {questions.map((item) => (
-            <article key={item.q} className="rounded-xl border border-border/70 p-5">
+            <article key={item.q} className="rounded-xl border border-border p-5">
               <h3 className="text-sm font-semibold">{item.q}</h3>
               <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{item.a}</p>
             </article>
