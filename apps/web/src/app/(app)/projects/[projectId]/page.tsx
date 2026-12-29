@@ -2,9 +2,9 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
-import { Button, Input, Badge, Skeleton, Textarea, cn } from '@ai-workspace/ui';
+import { Button, Input, Badge, Skeleton, cn } from '@ai-workspace/ui';
 import { useAuthStore } from '@/stores/auth-store';
 import { CALENDAR_QUERIES, projectApi, workspaceApi } from '@/lib/api';
 import { useRealtime } from '@/hooks/use-realtime';
@@ -22,6 +22,8 @@ import {
   X,
 } from 'lucide-react';
 import { PRIORITY, TASK_STATUS, dueStampFromInput, isOverdue, shortDate } from '@/lib/format';
+import { MentionText } from '@/components/mentions/mention-text';
+import { MentionTextarea } from '@/components/mentions/mention-textarea';
 import { PERMISSIONS, can } from '@/lib/permissions';
 import { ProjectSettings } from '@/components/projects/project-settings';
 import { TaskEditor } from '@/components/projects/task-editor';
@@ -50,7 +52,9 @@ type ViewMode = 'board' | 'calendar';
 
 export default function ProjectBoardPage() {
   const params = useParams<{ projectId: string }>();
+  const linkedTask = useSearchParams().get('task');
   const workspace = useAuthStore((s) => s.workspace);
+  const user = useAuthStore((s) => s.user);
   const qc = useQueryClient();
   const [title, setTitle] = useState('');
   const [dueAt, setDueAt] = useState('');
@@ -76,12 +80,20 @@ export default function ProjectBoardPage() {
     enabled: Boolean(workspace?.id && params.projectId),
   });
 
+  // Notifications link to a task with ?task=.
+  useEffect(() => {
+    if (linkedTask) setSelectedTaskId(linkedTask);
+  }, [linkedTask]);
+
   useEffect(() => {
     if (params.projectId) joinProject(params.projectId);
   }, [params.projectId, joinProject]);
 
   useEffect(() => {
     if (lastTaskEvent) {
+      if (lastTaskEvent.type === 'comment:created') {
+        void qc.invalidateQueries({ queryKey: ['comments', workspace?.id] });
+      }
       void qc.invalidateQueries({ queryKey: ['project', workspace?.id, params.projectId] });
     }
   }, [lastTaskEvent, qc, workspace?.id, params.projectId]);
@@ -117,6 +129,9 @@ export default function ProjectBoardPage() {
     queryFn: () => workspaceApi.members(workspace!.id),
     enabled: Boolean(workspace?.id && selectedTaskId),
   });
+
+  const people = (members.data ?? []).map((m) => m.user);
+  const memberNames = people.map((person) => person.name);
 
   const projectKey = ['project', workspace?.id, params.projectId];
 
@@ -727,7 +742,9 @@ export default function ProjectBoardPage() {
                   <Avatar name={c.author.name} className="size-7" />
                   <div className="min-w-0 text-sm">
                     <p className="font-medium">{c.author.name}</p>
-                    <p className="whitespace-pre-wrap break-words">{c.body}</p>
+                    <p className="whitespace-pre-wrap break-words">
+                      <MentionText text={c.body} names={memberNames} />
+                    </p>
                   </div>
                 </div>
               ))}
@@ -739,10 +756,11 @@ export default function ProjectBoardPage() {
                 if (comment.trim()) addComment.mutate();
               }}
             >
-              <Textarea
+              <MentionTextarea
                 value={comment}
-                onChange={(e) => setComment(e.target.value)}
-                placeholder="Add a comment"
+                onValueChange={setComment}
+                people={people.filter((person) => person.id !== user?.id)}
+                placeholder="Add a comment. Type @ to mention someone"
                 aria-label="Comment"
                 className="min-h-[64px]"
               />

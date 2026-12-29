@@ -8,6 +8,8 @@ import { io, type Socket } from 'socket.io-client';
 import Stripe from 'stripe';
 import { AppModule } from '../../src/app.module';
 import { WorkspaceContextService } from '../../src/modules/ai-chat/application/workspace-context.service';
+import { NotificationsService } from '../../src/modules/notifications/application/notifications.service';
+import { TaskRemindersService } from '../../src/modules/projects/application/task-reminders.service';
 import { configureApp } from '../../src/app.setup';
 import { PrismaService } from '../../src/prisma/prisma.service';
 
@@ -40,7 +42,7 @@ async function call(method: string, path: string, body?: unknown, token?: string
 /** Straight to the database: the register endpoint is rate limited. */
 async function createUser(name: string): Promise<User> {
   const bcrypt = await import('bcrypt');
-  const email = `${name}-${randomUUID()}@example.com`;
+  const email = `${name.replace(/[^a-z]/gi, '')}-${randomUUID()}@example.com`;
   const user = await prisma.user.create({
     data: { email, name, passwordHash: await bcrypt.hash('Password123!', 4) },
   });
@@ -281,11 +283,82 @@ describe('tasks', () => {
     expect((await call('PATCH', url, { assigneeId: outsider!.id }, owner!.token)).status).toBe(400);
     expect((await call('PATCH', url, { assigneeId: member!.id }, owner!.token)).status).toBe(200);
     expect(await waitForNotification(member!, 'TASK')).toMatchObject({
-      data: { href: `/projects/${project.json.id}` },
+      data: { href: `/projects/${project.json.id}?task=${task.json.id}` },
     });
 
     await call('POST', `${url}/comments`, { body: 'Done soon' }, member!.token);
     expect((await waitForNotification(owner!, 'COMMENT')).body).toBe('Done soon');
+  });
+});
+
+describe('mentions and reminders', () => {
+  it('notifies only the people mentioned who can see the text', async () => {
+    const [ann, annLee, bo, stranger] = await Promise.all(['Ann', 'Ann Lee', 'বর্ষা', 'Stranger'].map(createUser));
+    const ws = await createWorkspace(ann!);
+    for (const user of [annLee!, bo!]) await join(ws, ann!, user);
+    const at = `/workspaces/${ws}`;
+    const post = async (path: string, body: object, user: User) =>
+      (await call('POST', `${at}${path}`, body, user.token)).json;
+    const mentions = async (user: User) =>
+      (await notificationsFor(user)).filter((n) => n.type === 'MENTION').map((n) => n.title);
+
+    const project = await post('/projects', { name: 'P' }, ann!);
+    const task = await post(`/projects/${project.id}/tasks`, { title: 'Ship', assigneeId: annLee!.id }, ann!);
+    await post(`/tasks/${task.id}/comments`, { body: '@ann lee and @Stranger, see x@বর্ষা.com' }, ann!);
+    expect(await waitForNotification(annLee!, 'MENTION')).toMatchObject({
+      title: 'Ann mentioned you on “Ship”',
+      data: { href: `/projects/${project.id}?task=${task.id}` },
+    });
+    // A mention replaces the ordinary comment notification.
+    expect((await notificationsFor(annLee!)).some((n) => n.type === 'COMMENT')).toBe(false);
+
+    const open = await post('/channels', { name: 'open' }, ann!);
+    const hidden = await post('/channels', { name: 'hidden', isPrivate: true }, ann!);
+    await post(`/channels/${hidden.id}/messages`, { body: '@বর্ষা secret' }, ann!);
+    await post(`/channels/${open.id}/messages`, { body: 'হাই @বর্ষা, @Ann' }, ann!);
+    await waitForNotification(bo!, 'MENTION');
+    expect(await mentions(bo!)).toEqual(['Ann mentioned you in #open']);
+    expect(await mentions(ann!)).toEqual([]);
+    expect(await mentions(stranger!)).toEqual([]);
+  });
+
+  it('reminds once per due date', async () => {
+    const [owner, member] = await Promise.all(['planner', 'doer'].map(createUser));
+    const ws = await createWorkspace(owner!);
+    await join(ws, owner!, member!);
+    const at = `/workspaces/${ws}`;
+    const project = (await call('POST', `${at}/projects`, { name: 'Launch' }, owner!.token)).json.id;
+    const hours = (n: number) => new Date(Date.now() + n * 3_600_000).toISOString();
+    const add = async (title: string, dueAt: string, extra: object = {}) =>
+      (await call('POST', `${at}/projects/${project}/tasks`, { title, dueAt, ...extra }, owner!.token)).json.id as string;
+    const soon = await add('Soon', hours(20), { assigneeId: member!.id });
+    await add('Mine', hours(20));
+    await add('Later', hours(60));
+    await add('Finished', hours(20), { status: 'DONE' });
+    const reminders = app.get(TaskRemindersService);
+    const age = () =>
+      prisma.task.updateMany({ where: { workspaceId: ws }, data: { updatedAt: hours(-2) } });
+    const titles = async (user: User) =>
+      (await notificationsFor(user)).map((n) => n.title).filter((t) => t.endsWith('due soon'));
+
+    await reminders.sendDue();
+    expect(await titles(member!)).toEqual([]); // just created
+    await age();
+    // Two API instances at once.
+    const other = new TaskRemindersService(prisma, app.get(NotificationsService));
+    await Promise.all([reminders.sendDue(), other.sendDue()]);
+    await reminders.sendDue();
+    expect(await titles(member!)).toEqual(['“Soon” is due soon']);
+    expect(await titles(owner!)).toEqual(['“Mine” is due soon']);
+
+    await call('PATCH', `${at}/tasks/${soon}`, { title: 'Sooner' }, owner!.token);
+    await age();
+    await reminders.sendDue();
+    expect(await titles(member!)).toHaveLength(1);
+    await call('PATCH', `${at}/tasks/${soon}`, { dueAt: hours(22) }, owner!.token);
+    await age();
+    await reminders.sendDue();
+    expect(await titles(member!)).toEqual(['“Sooner” is due soon', '“Soon” is due soon']);
   });
 });
 

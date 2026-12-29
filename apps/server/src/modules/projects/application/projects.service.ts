@@ -12,6 +12,7 @@ import {
   NotificationsService,
   type NotifyInput,
 } from '../../notifications/application/notifications.service';
+import { MentionsService } from '../../notifications/application/mentions.service';
 import { RealtimeGateway } from '../../../gateway/realtime.gateway';
 import { ActivityLogService } from '../../audit/application/activity-log.service';
 import type {
@@ -31,6 +32,7 @@ export class ProjectsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationsService,
+    private readonly mentions: MentionsService,
     private readonly limits: PlanLimitsService,
     @Optional() private readonly realtime?: RealtimeGateway,
     @Optional() private readonly activity?: ActivityLogService,
@@ -201,6 +203,10 @@ export class ProjectsService {
     if (dto.assigneeId) await this.ensureMember(workspaceId, dto.assigneeId);
     if (dto.sprintId) await this.ensureSprint(workspaceId, task.projectId, dto.sprintId);
 
+    const dueAt = dto.dueAt === undefined ? undefined : dto.dueAt ? new Date(dto.dueAt) : null;
+    const dueChanged = dueAt !== undefined && dueAt?.getTime() !== task.dueAt?.getTime();
+    const assigneeChanged = dto.assigneeId !== undefined && dto.assigneeId !== task.assigneeId;
+
     const updated = await this.prisma.task.update({
       where: { id: taskId },
       data: {
@@ -210,7 +216,9 @@ export class ProjectsService {
         priority: dto.priority as TaskPriority | undefined,
         assigneeId: dto.assigneeId === undefined ? undefined : dto.assigneeId,
         sprintId: dto.sprintId === undefined ? undefined : dto.sprintId,
-        dueAt: dto.dueAt === undefined ? undefined : dto.dueAt ? new Date(dto.dueAt) : null,
+        dueAt,
+        // A new date or a new person needs a reminder of its own.
+        dueReminderAt: dueChanged || assigneeChanged ? null : undefined,
         estimateMin: dto.estimateMin,
         position: dto.position,
         completedAt: dto.status === 'DONE' ? (task.completedAt ?? new Date()) : dto.status ? null : undefined,
@@ -294,16 +302,23 @@ export class ProjectsService {
       verb: 'comment.created',
       summary: `Commented on “${task.title}”`,
     });
+    const href = `/projects/${task.projectId}?task=${taskId}`;
+    const mentioned = await this.mentions.find(workspaceId, dto.body, authorId);
+    void this.mentions.notify(workspaceId, mentioned, {
+      title: `${comment.author.name} mentioned you on “${task.title}”`,
+      body: comment.body,
+      href,
+    });
     // Same person can be both creator and assignee.
     const watchers = new Set([task.creatorId, task.assigneeId]);
     for (const userId of watchers) {
-      if (!userId || userId === authorId) continue;
+      if (!userId || userId === authorId || mentioned.includes(userId)) continue;
       void this.notifyMember(workspaceId, {
         userId,
         type: 'COMMENT',
         title: `${comment.author.name} commented on “${task.title}”`,
         body: comment.body.slice(0, 200),
-        href: `/projects/${task.projectId}`,
+        href,
       });
     }
     return comment;
@@ -512,14 +527,14 @@ export class ProjectsService {
   private async notifyAssigned(
     workspaceId: string,
     actorId: string,
-    task: { title: string; projectId: string; assigneeId: string | null },
+    task: { id: string; title: string; projectId: string; assigneeId: string | null },
   ) {
     if (!task.assigneeId || task.assigneeId === actorId) return;
     await this.notifyMember(workspaceId, {
       userId: task.assigneeId,
       type: 'TASK',
       title: `You were assigned “${task.title}”`,
-      href: `/projects/${task.projectId}`,
+      href: `/projects/${task.projectId}?task=${task.id}`,
       email: true,
     });
   }

@@ -186,7 +186,10 @@ Browser `/realtime` namespace-এ token দিয়ে যুক্ত হয�
 
 ### Notification
 
-- Invite, invite গ্রহণ, নিজের নামে task আসা, task-এ comment এবং billing-এর ঘটনায় notification তৈরি হয়।
+- Invite, invite গ্রহণ, নিজের নামে task আসা, task-এ comment, @mention, কাছে আসা due date এবং billing-এর ঘটনায় notification তৈরি হয়।
+- **@mention:** Comment বা মেসেজে `@` লিখলে সদস্যদের তালিকা আসে। যাঁর নাম লেখা হয় তিনি notification পান, আর সেখানে ক্লিক করলে ঐ task বা channel খোলে। Private channel-এ শুধু ঐ channel-এর সদস্যরা notification পান। একই নামের দুজন থাকলে দুজনেই পান।
+- **Reminder:** API প্রতি ৫ মিনিটে দেখে কোন চলমান task-এর due date ২৪ ঘণ্টার মধ্যে। তখন assignee-কে (না থাকলে task-এর creator-কে) একবার জানায়। Due date বা assignee বদলালে নতুন করে জানায়। এক ঘণ্টার মধ্যে বদলানো task-এর জন্য একটু অপেক্ষা করে।
+- `RESEND_API_KEY` থাকলে mention, reminder ও assign হওয়ার খবর email-এও যায়।
 - চাপলে সংশ্লিষ্ট পেজ খোলে। Settings-এ চালু থাকলে email-ও যায়।
 
 ### Billing
@@ -281,7 +284,6 @@ pnpm --filter @ai-workspace/server start:worker
 ## ১১. যা এখনো নেই
 
 - **Push notification:** সেটিংসে অপশন আছে, কিন্তু কিছু পাঠানো হয় না।
-- **@mention:** মেসেজ বা comment-এ কাউকে mention করলে আলাদা notification যায় না।
 - **Announcement:** admin লিখতে পারেন, কিন্তু সাধারণ ইউজার কোথাও দেখেন না।
 - **Meilisearch:** search সরাসরি PostgreSQL-এ হয়।
 - **Embedding:** ডকুমেন্টের প্রশ্নে শুধু প্রথম ৮টি chunk ব্যবহার হয়, তাই বড় ফাইলের শেষের অংশ থেকে উত্তর আসে না।
@@ -289,7 +291,7 @@ pnpm --filter @ai-workspace/server start:worker
 
 ### Test
 
-মোট ৪৩টি unit test, ২২টি API e2e test ও ৬টি browser test আছে। GitHub-এ push বা pull request করলে CI সব চালায়। লোকালি চালানোর নিয়ম: [guides/TESTING.md](./guides/TESTING.md)।
+মোট ৪৬টি unit test, ২৪টি API e2e test ও ৬টি browser test আছে। GitHub-এ push বা pull request করলে CI সব চালায়। লোকালি চালানোর নিয়ম: [guides/TESTING.md](./guides/TESTING.md)।
 
 ## ১২. নতুন ডেভেলপার কোথা থেকে শুরু করবেন
 

@@ -72,6 +72,7 @@ It is built as a TypeScript monorepo: a Next.js app, a NestJS API, and shared pa
 - Workspace dashboard: counts, AI token chart, task status, recent work, and activity
 - Global search across projects, tasks, documents, and chats
 - Command palette (`⌘K`)
+- `@mentions` in comments and channels, and a reminder a day before a task is due
 - In-app notifications and notification preferences (in-app, email, push, product updates)
 
 ### Billing

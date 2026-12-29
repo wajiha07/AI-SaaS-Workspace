@@ -572,6 +572,8 @@ model Task {
   priority     TaskPriority @default(NONE)
   position     Float        @default(0)
   dueAt        DateTime?
+  /// When the reminder for the current due date was sent
+  dueReminderAt DateTime?
   completedAt  DateTime?
   estimateMin  Int?
   createdAt    DateTime     @default(now())

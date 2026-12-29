@@ -1,5 +1,6 @@
 import type { RealtimeGateway } from '../../../gateway/realtime.gateway';
 import type { PrismaService } from '../../../prisma/prisma.service';
+import type { MentionsService } from '../../notifications/application/mentions.service';
 import type { ActivityLogService } from '../../audit/application/activity-log.service';
 import { MessagesService } from './messages.service';
 
@@ -10,9 +11,10 @@ function setup(channel: { isPrivate: boolean } | null) {
     {
       channel: { findFirst },
       channelMember: { findMany: async () => [{ userId: 'u1' }] },
-      message: { create: async () => ({ id: 'm1' }) },
+      message: { create: async () => ({ id: 'm1', author: { name: 'U' } }) },
     } as unknown as PrismaService,
     { record: jest.fn() } as unknown as ActivityLogService,
+    { find: async () => [], notify: jest.fn() } as unknown as MentionsService,
     realtime as unknown as RealtimeGateway,
   );
   return { service, findFirst, realtime };

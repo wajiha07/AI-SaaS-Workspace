@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { NextFunction, Request, Response } from 'express';
+import { TaskRemindersService } from './modules/projects/application/task-reminders.service';
 import { AppModule } from './app.module';
 import { configureApp } from './app.setup';
 import { assertProductionConfig } from './config/production-config';
@@ -59,6 +60,7 @@ async function bootstrap() {
   }
 
   await app.listen(port);
+  app.get(TaskRemindersService).start();
   const openaiKey = config.get<string>('openai.apiKey') || process.env.OPENAI_API_KEY;
   // eslint-disable-next-line no-console
   console.log(`API listening on http://localhost:${port}/${apiPrefix}`);

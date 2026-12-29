@@ -1,16 +1,29 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { Hash, Plus, SendHorizontal } from 'lucide-react';
 import { Button, Input, Skeleton, cn } from '@ai-workspace/ui';
 import { useAuthStore } from '@/stores/auth-store';
-import { messageApi } from '@/lib/api';
+import { messageApi, workspaceApi } from '@/lib/api';
+import { MentionText } from '@/components/mentions/mention-text';
+import { MentionTextarea } from '@/components/mentions/mention-textarea';
 import { Avatar } from '@/components/layout/page';
 import { useRealtime } from '@/hooks/use-realtime';
 
 export default function MessagesPage() {
+  return (
+    <Suspense>
+      <Messages />
+    </Suspense>
+  );
+}
+
+function Messages() {
+  const linkedChannel = useSearchParams().get('channel');
   const workspace = useAuthStore((s) => s.workspace);
+  const user = useAuthStore((s) => s.user);
   const qc = useQueryClient();
   const [channelId, setChannelId] = useState<string | null>(null);
   const [channelName, setChannelName] = useState('');
@@ -23,9 +36,22 @@ export default function MessagesPage() {
     enabled: Boolean(workspace?.id),
   });
 
+  // Notifications link to a channel with ?channel=.
   useEffect(() => {
-    if (!channelId && channels.data?.[0]) setChannelId(channels.data[0].id);
-  }, [channels.data, channelId]);
+    if (linkedChannel) setChannelId(linkedChannel);
+  }, [linkedChannel]);
+
+  useEffect(() => {
+    if (!channelId && !linkedChannel && channels.data?.[0]) setChannelId(channels.data[0].id);
+  }, [channels.data, channelId, linkedChannel]);
+
+  const members = useQuery({
+    queryKey: ['members', workspace?.id],
+    queryFn: () => workspaceApi.members(workspace!.id),
+    enabled: Boolean(workspace?.id),
+  });
+  const people = (members.data ?? []).map((m) => m.user);
+  const memberNames = people.map((person) => person.name);
 
   const messages = useQuery({
     queryKey: ['channel-messages', workspace?.id, channelId],
@@ -56,6 +82,10 @@ export default function MessagesPage() {
       void qc.invalidateQueries({ queryKey: ['channel-messages', workspace?.id, channelId] });
     },
   });
+
+  function sendMessage() {
+    if (body.trim() && channelId && !send.isPending) send.mutate();
+  }
 
   const bottomRef = useRef<HTMLDivElement>(null);
   const items = messages.data?.items ?? [];
@@ -165,7 +195,7 @@ export default function MessagesPage() {
                       </p>
                     )}
                     <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">
-                      {message.body}
+                      <MentionText text={message.body} names={memberNames} />
                     </p>
                   </div>
                 </div>
@@ -182,18 +212,22 @@ export default function MessagesPage() {
         </div>
         {send.error && <p className="px-6 pb-2 text-sm text-destructive">{send.error.message}</p>}
         <form
-          className="flex gap-2 border-t border-border p-3 md:px-6"
+          className="flex items-end gap-2 border-t border-border p-3 md:px-6"
           onSubmit={(e) => {
             e.preventDefault();
-            if (body.trim() && channelId) send.mutate();
+            sendMessage();
           }}
         >
-          <Input
+          <MentionTextarea
             value={body}
-            onChange={(e) => setBody(e.target.value)}
+            onValueChange={setBody}
+            people={people.filter((person) => person.id !== user?.id)}
+            onSubmit={sendMessage}
+            rows={1}
+            maxLength={10000}
             placeholder={channelId ? `Message #${active?.name ?? 'channel'}` : 'Pick a channel'}
             aria-label="Message"
-            className="h-10"
+            className="[field-sizing:content] max-h-40 min-h-10 resize-none"
             disabled={!channelId}
           />
           <Button

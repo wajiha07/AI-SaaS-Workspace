@@ -100,7 +100,7 @@ export default function NotificationsPage() {
               <Bell className="mx-auto size-5 text-muted-foreground" />
               <p className="mt-3 text-sm font-medium">No alerts yet</p>
               <p className="mt-1 text-sm text-muted-foreground">
-                Invites, comments, and billing events will show up here.
+                Invites, mentions, due dates, and billing events will show up here.
               </p>
             </div>
           )}

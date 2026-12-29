@@ -82,6 +82,43 @@ test('an invited person joins from the link and can switch workspaces', async ({
   await switcher(guest).click();
   await guest.getByRole('button', { name: "Ivan's Workspace" }).click();
   await expect(switcher(guest)).toContainText("Ivan's Workspace");
+
+  await page.goto('/projects');
+  await page.getByLabel('New project name').fill('Launch');
+  await page.getByRole('button', { name: 'Create' }).click();
+  await page.getByRole('link', { name: /Launch/ }).click();
+  await page.getByLabel('Task title').fill('Pricing');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByRole('button', { name: 'Pricing' }).click();
+  const details = page.getByRole('complementary', { name: 'Task details' });
+  await details.getByLabel('Comment').pressSequentially('Hi @iv');
+  await details.getByRole('listbox', { name: 'People' }).getByRole('option', { name: /Ivan/ }).click();
+  await expect(details.getByLabel('Comment')).toHaveValue('Hi @Ivan ');
+  await details.getByLabel('Comment').pressSequentially('please check');
+  await details.getByRole('button', { name: 'Comment', exact: true }).click();
+  await expect(details.getByText('please check')).toBeVisible();
+
+  await page.goto('/messages');
+  await page.getByLabel('New channel name').fill('general');
+  await page.getByRole('button', { name: 'Create channel' }).click();
+  const box = page.getByLabel('Message', { exact: true });
+  await expect(box).toBeEnabled();
+  await box.pressSequentially('Welcome @Iv');
+  await expect(page.getByRole('option', { name: /Ivan/ })).toBeVisible();
+  await box.press('Enter');
+  await expect(box).toHaveValue('Welcome @Ivan ');
+  await box.press('Enter');
+  await expect(box).toHaveValue('');
+
+  // Opening a notification switches to its workspace and shows the task or channel.
+  await guest.goto('/notifications');
+  await guest.getByRole('button', { name: /Olga mentioned you on “Pricing”/ }).click();
+  await expect(guest.getByRole('complementary', { name: 'Task details' })).toContainText('Hi @Ivan please check');
+  await expect(switcher(guest)).toContainText("Olga's Workspace");
+  await guest.goto('/notifications');
+  await guest.getByRole('button', { name: /Olga mentioned you in #general/ }).click();
+  await expect(guest.getByRole('heading', { name: '#general' })).toBeVisible();
+  await expect(guest.getByText('Welcome @Ivan')).toBeVisible();
   await context.close();
 
   await page.goto('/notifications');

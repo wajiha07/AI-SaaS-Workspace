@@ -5,6 +5,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { MentionsService } from '../../notifications/application/mentions.service';
 import { ActivityLogService } from '../../audit/application/activity-log.service';
 import { RealtimeGateway } from '../../../gateway/realtime.gateway';
 
@@ -13,6 +14,7 @@ export class MessagesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly activity: ActivityLogService,
+    private readonly mentions: MentionsService,
     @Optional() private readonly realtime?: RealtimeGateway,
   ) {}
 
@@ -114,11 +116,23 @@ export class MessagesService {
       this.realtime?.emitToWorkspace(workspaceId, 'message:created', { channelId, message });
     }
 
+    const mentioned = await this.mentions.find(
+      workspaceId,
+      dto.body,
+      authorId,
+      channel.isPrivate ? channelId : undefined,
+    );
+    void this.mentions.notify(workspaceId, mentioned, {
+      title: `${message.author.name} mentioned you in #${channel.name}`,
+      body: message.body,
+      href: `/messages?channel=${channelId}`,
+    });
+
     await this.activity.record({
       workspaceId,
       actorId: authorId,
       verb: 'message.created',
-      summary: `Posted in #${channelId.slice(0, 8)}…`,
+      summary: `Posted in #${channel.name}`,
       metadata: { channelId, messageId: message.id } as Record<string, string>,
     });
 
