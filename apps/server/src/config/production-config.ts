@@ -11,6 +11,9 @@ export function productionConfigProblems(env: NodeJS.ProcessEnv = process.env): 
   if (access && refresh && access === refresh) {
     problems.push('JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must be different');
   }
+  if (/change-me/i.test(access + refresh)) {
+    problems.push('JWT secrets still have the example value; generate new ones');
+  }
   if (!env.DATABASE_URL) problems.push('DATABASE_URL is required');
 
   return problems;

@@ -7,8 +7,9 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: ai_workspace
+    # Only this machine can connect; Docker would otherwise publish it on every interface.
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - aiwp_pg_data:/var/lib/postgresql/data
     healthcheck:
@@ -24,7 +25,7 @@ services:
     container_name: aiwp-redis
     restart: unless-stopped
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     volumes:
       - aiwp_redis_data:/data
     healthcheck:

@@ -8,7 +8,7 @@ From `ai/AI SaaS Workspace/`:
 
 ```bash
 cp .env.production.example .env
-# edit JWT secrets (and optional OPENAI_API_KEY)
+# set POSTGRES_PASSWORD and the JWT secrets (and optional OPENAI_API_KEY)
 
 # Infra only (dev with `pnpm dev`):
 pnpm docker:up
@@ -18,17 +18,19 @@ pnpm docker:up:app
 # → http://localhost  (HTTP_PORT, default 80)
 
 # Seed once:
-RUN_SEED=true pnpm docker:up:app
+RUN_SEED=true SEED_PASSWORD='<at least 12 characters>' pnpm docker:up:app
 
 pnpm docker:down:app
 ```
+
+`POSTGRES_PASSWORD` only applies when the database volume is first created. If the volume already exists, change the password in Postgres first: `ALTER USER postgres PASSWORD '<new password>';`
 
 Services:
 
 | Service | Role | Port |
 |---------|------|------|
-| postgres | DB | 5432 (host) |
-| redis | Cache / queues | 6379 (host) |
+| postgres | DB | 5432 (this machine only) |
+| redis | Cache / queues | 6379 (this machine only) |
 | api | NestJS | internal 4000 |
 | worker | BullMQ consumer | — |
 | web | Next.js standalone | internal 3000 |

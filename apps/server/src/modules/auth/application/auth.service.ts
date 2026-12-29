@@ -13,6 +13,7 @@ import * as QRCode from 'qrcode';
 import { randomUUID } from 'crypto';
 import { AuthRepository } from '../infrastructure/auth.repository';
 import { EmailService } from '../infrastructure/email.service';
+import { LoginAttemptsService } from '../infrastructure/login-attempts.service';
 import {
   generateToken,
   hashToken,
@@ -46,6 +47,7 @@ export class AuthService {
     private readonly email: EmailService,
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
+    private readonly attempts: LoginAttemptsService,
   ) {}
 
   async register(dto: RegisterDto, meta?: { ip?: string; userAgent?: string }) {
@@ -66,6 +68,7 @@ export class AuthService {
   }
 
   async login(dto: LoginDto, meta?: { ip?: string; userAgent?: string }) {
+    await this.attempts.start('password', dto.email);
     const user = await this.authRepo.findByEmail(dto.email);
     if (!user?.passwordHash) {
       throw new UnauthorizedException('Invalid credentials');
@@ -73,13 +76,14 @@ export class AuthService {
 
     const ok = await bcrypt.compare(dto.password, user.passwordHash);
     if (!ok) throw new UnauthorizedException('Invalid credentials');
+    await this.attempts.clear('password', dto.email);
     if (user.deletedAt) throw new UnauthorizedException('Account disabled');
 
     if (user.twoFactorEnabled) {
       if (!dto.totpCode) {
         return this.twoFactorChallenge(user.id);
       }
-      this.assertTotp(user.twoFactorSecret, dto.totpCode);
+      await this.checkTotp(user, dto.totpCode);
     }
 
     await this.authRepo.touchLogin(user.id);
@@ -102,7 +106,7 @@ export class AuthService {
     if (!user?.twoFactorEnabled || !user.twoFactorSecret) {
       throw new UnauthorizedException('2FA not enabled');
     }
-    this.assertTotp(user.twoFactorSecret, dto.code);
+    await this.checkTotp(user, dto.code);
     await this.authRepo.touchLogin(user.id);
     const tokens = await this.issueTokens(user.id, user.email, meta);
     return { user: toPublicUser(user), ...tokens };
@@ -210,6 +214,8 @@ export class AuthService {
     const rounds = this.config.get<number>('bcryptRounds') ?? 12;
     const passwordHash = await bcrypt.hash(dto.password, rounds);
     await this.authRepo.consumePasswordReset(record.id, record.userId, passwordHash);
+    const user = await this.authRepo.findById(record.userId);
+    if (user) await this.attempts.clear('password', user.email);
     return { success: true };
   }
 
@@ -244,7 +250,7 @@ export class AuthService {
     if (!user?.twoFactorEnabled || !user.twoFactorSecret) {
       throw new BadRequestException('2FA is not enabled');
     }
-    this.assertTotp(user.twoFactorSecret, dto.code);
+    await this.checkTotp(user, dto.code);
     await this.authRepo.disableTwoFactor(userId);
     return { success: true, twoFactorEnabled: false };
   }
@@ -355,6 +361,12 @@ export class AuthService {
       },
     );
     return { requires2fa: true as const, challengeToken };
+  }
+
+  private async checkTotp(user: { id: string; twoFactorSecret: string | null }, code: string) {
+    await this.attempts.start('2fa', user.id);
+    this.assertTotp(user.twoFactorSecret, code);
+    await this.attempts.clear('2fa', user.id);
   }
 
   private assertTotp(secret: string | null | undefined, code: string) {

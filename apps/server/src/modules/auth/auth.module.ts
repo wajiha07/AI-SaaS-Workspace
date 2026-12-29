@@ -6,6 +6,7 @@ import { AuthController } from './presentation/auth.controller';
 import { AuthService } from './application/auth.service';
 import { AuthRepository } from './infrastructure/auth.repository';
 import { EmailService } from './infrastructure/email.service';
+import { LoginAttemptsService } from './infrastructure/login-attempts.service';
 import { JwtStrategy } from './infrastructure/jwt.strategy';
 import { GoogleStrategy } from './infrastructure/google.strategy';
 import { GitHubStrategy } from './infrastructure/github.strategy';
@@ -29,6 +30,7 @@ import { GitHubStrategy } from './infrastructure/github.strategy';
     AuthService,
     AuthRepository,
     EmailService,
+    LoginAttemptsService,
     JwtStrategy,
     GoogleStrategy,
     GitHubStrategy,

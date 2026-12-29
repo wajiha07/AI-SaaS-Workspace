@@ -89,6 +89,8 @@ test('two-factor sign-in, and ?next= cannot leave the site', async ({ page }) =>
   await expect(page).toHaveURL(/\/login/);
 
   await page.goto('/login?next=/.//example.com');
+  // A production build must not offer the demo account.
+  await expect(page.getByLabel('Password')).toHaveValue('');
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password').fill(PASSWORD);
   await page.getByRole('button', { name: 'Sign in' }).click();

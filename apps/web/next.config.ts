@@ -9,12 +9,8 @@ const nextConfig: NextConfig = {
   output: 'standalone',
   outputFileTracingRoot: monorepoRoot,
   transpilePackages: ['@ai-workspace/ui', '@ai-workspace/shared'],
-  images: {
-    remotePatterns: [
-      { protocol: 'https', hostname: '**.amazonaws.com' },
-      { protocol: 'https', hostname: 'res.cloudinary.com' },
-    ],
-  },
+  // Nothing uses next/image, so its resizing endpoint stays off.
+  images: { unoptimized: true },
   experimental: {
     optimizePackageImports: ['lucide-react', 'recharts'],
   },

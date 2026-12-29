@@ -100,6 +100,7 @@ Backend-এর বেশিরভাগ module একই নিয়মে স�
 - Access token-এর মেয়াদ শেষ হলে frontend নিজে থেকেই refresh করে request আবার পাঠায়।
 - প্রতিবার refresh করলে পুরোনো refresh token বাতিল হয়। বাতিল token আবার ব্যবহার হলে ঐ লগইনের সব session বন্ধ করা হয়।
 - 2FA চালু থাকলে পাসওয়ার্ডের পর ৬ সংখ্যার কোড লাগে।
+- একই অ্যাকাউন্টে ১৫ মিনিটে ১০ বার ভুল পাসওয়ার্ড দিলে ঐ অ্যাকাউন্টে লগইন সাময়িকভাবে বন্ধ থাকে (HTTP 429)। 2FA কোডের জন্যও একই সীমা, তবে গণনা আলাদা। পাসওয়ার্ড reset করলে পাসওয়ার্ডের গণনা মুছে যায়।
 - Google বা GitHub দিয়েও ঢোকা যায়। `.env`-এ ওদের key থাকলে তবেই বাটন দেখা যায়।
 - রেজিস্ট্রেশনের পর frontend নিজে থেকেই একটি workspace বানিয়ে দেয়।
 - **Settings > Security** থেকে email verify, 2FA চালু বা বন্ধ, আর অন্য ডিভাইসের session বন্ধ করা যায়।
@@ -271,7 +272,7 @@ pnpm --filter @ai-workspace/server start:worker
 
 ## ১০. Production
 
-`pnpm docker:up:app` দিলে Postgres, Redis, API, Worker, Web ও Nginx একসাথে চালু হয়। API চালু হওয়ার সময় migration নিজে থেকেই চলে। Nginx `/api/` ও `/socket.io/` API-তে এবং বাকি সব Web-এ পাঠায়। বিস্তারিত: [guides/DEPLOYMENT.md](./guides/DEPLOYMENT.md)।
+`pnpm docker:up:app` দিলে Postgres, Redis, API, Worker, Web ও Nginx একসাথে চালু হয়। API চালু হওয়ার সময় migration নিজে থেকেই চলে। এর আগে `.env`-এ `POSTGRES_PASSWORD` দিতে হয়, আর demo data বসাতে চাইলে `SEED_PASSWORD` (কমপক্ষে ১২ অক্ষর)। Postgres ও Redis-এর port শুধু ঐ মেশিন থেকেই খোলা। JWT secret-এ `change-me` থেকে গেলে production-এ API ও worker চালু হয় না, আর production login পেজে demo email/password আগে থেকে বসানো থাকে না। Nginx `/api/` ও `/socket.io/` API-তে এবং বাকি সব Web-এ পাঠায়। বিস্তারিত: [guides/DEPLOYMENT.md](./guides/DEPLOYMENT.md)।
 
 ## ১১. যা এখনো নেই
 
@@ -284,7 +285,7 @@ pnpm --filter @ai-workspace/server start:worker
 
 ### Test
 
-মোট ৩১টি unit test, ১৫টি API e2e test ও ৫টি browser test আছে। GitHub-এ push বা pull request করলে CI সব চালায়। লোকালি চালানোর নিয়ম: [guides/TESTING.md](./guides/TESTING.md)।
+মোট ৩২টি unit test, ১৭টি API e2e test ও ৫টি browser test আছে। GitHub-এ push বা pull request করলে CI সব চালায়। লোকালি চালানোর নিয়ম: [guides/TESTING.md](./guides/TESTING.md)।
 
 ## ১২. নতুন ডেভেলপার কোথা থেকে শুরু করবেন
 

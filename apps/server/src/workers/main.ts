@@ -5,10 +5,12 @@ import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
 import { AppModule } from '../app.module';
+import { assertProductionConfig } from '../config/production-config';
 import { DocumentsService } from '../modules/documents/application/documents.service';
 import { createDocumentIndexWorker } from '../common/queue/queue.service';
 
 async function bootstrap() {
+  assertProductionConfig();
   const logger = new Logger('Worker');
   const app = await NestFactory.createApplicationContext(AppModule, {
     logger: ['error', 'warn', 'log'],

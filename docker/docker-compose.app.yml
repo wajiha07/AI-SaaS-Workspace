@@ -3,6 +3,11 @@
 #   docker compose -f docker/docker-compose.yml -f docker/docker-compose.app.yml --env-file .env up -d --build
 
 services:
+  postgres:
+    environment:
+      # Applied when the database volume is first created.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+
   api:
     build:
       context: ..
@@ -14,10 +19,11 @@ services:
     environment:
       NODE_ENV: production
       PORT: 4000
-      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/ai_workspace?schema=public
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@postgres:5432/ai_workspace?schema=public
       REDIS_URL: redis://redis:6379
       APP_URL: ${APP_URL:-http://localhost}
       RUN_SEED: ${RUN_SEED:-false}
+      SEED_PASSWORD: ${SEED_PASSWORD:-}
       SKIP_MIGRATE: ${SKIP_MIGRATE:-false}
       UPLOAD_DIR: /data/uploads
     volumes:
@@ -43,7 +49,7 @@ services:
       - ../.env
     environment:
       NODE_ENV: production
-      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/ai_workspace?schema=public
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@postgres:5432/ai_workspace?schema=public
       REDIS_URL: redis://redis:6379
       SKIP_MIGRATE: "true"
     depends_on:

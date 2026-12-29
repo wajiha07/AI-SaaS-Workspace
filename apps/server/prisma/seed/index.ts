@@ -3,8 +3,18 @@ import * as bcrypt from 'bcrypt';
 
 const prisma = new PrismaClient();
 
+/** The local password is in the README, so production has to bring its own. */
+function seedPassword(): string {
+  const password = process.env.SEED_PASSWORD;
+  if (password && password.length >= 12) return password;
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('Set SEED_PASSWORD (at least 12 characters) to seed in production');
+  }
+  return password || 'Password123!';
+}
+
 async function main() {
-  const passwordHash = await bcrypt.hash('Password123!', 12);
+  const passwordHash = await bcrypt.hash(seedPassword(), 12);
 
   const admin = await prisma.user.upsert({
     where: { email: 'admin@aiworkspace.pro' },
@@ -197,7 +207,7 @@ async function main() {
     workspace: workspace.slug,
     team: team.name,
     channel: channel.name,
-    password: 'Password123!',
+    password: process.env.SEED_PASSWORD ? 'SEED_PASSWORD' : 'Password123!',
   });
 }
 

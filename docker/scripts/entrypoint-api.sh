@@ -20,7 +20,7 @@ fi
 
 if [ "${RUN_SEED:-false}" = "true" ]; then
   echo "[api] seeding database…"
-  npx prisma db seed || true
+  npx prisma db seed || echo "[api] seeding failed; starting without it"
 fi
 
 echo "[api] starting: $*"

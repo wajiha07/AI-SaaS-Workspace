@@ -36,7 +36,11 @@ function LoginForm() {
 
   const form = useForm<LoginInput>({
     resolver: zodResolver(loginSchema),
-    defaultValues: { email: 'demo@aiworkspace.pro', password: 'Password123!' },
+    // The seeded demo account, for local development only.
+    defaultValues:
+      process.env.NODE_ENV === 'production'
+        ? { email: '', password: '' }
+        : { email: 'demo@aiworkspace.pro', password: 'Password123!' },
   });
 
   useEffect(() => {

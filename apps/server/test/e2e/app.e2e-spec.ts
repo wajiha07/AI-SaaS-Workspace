@@ -157,6 +157,61 @@ describe('auth', () => {
     expect(done.json.accessToken).toBeTruthy();
   });
 
+  it('locks an account after ten wrong passwords, whatever address they come from', async () => {
+    const user = await createUser('target');
+    let address = 0;
+    const post = async (path: string, body: unknown) => {
+      const res = await fetch(`${base}${path}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Forwarded-For': `203.0.113.${++address}`,
+        },
+        body: JSON.stringify(body),
+      });
+      return { status: res.status, json: (await res.json()) as Json };
+    };
+    const login = (email: string, password: string) => post('/auth/login', { email, password });
+
+    // At once, so that counting has to be atomic.
+    const guesses = await Promise.all(
+      Array.from({ length: 12 }, () => login(user.email, 'Wrong-password1')),
+    );
+    expect(guesses.filter((r) => r.status === 401)).toHaveLength(10);
+    expect(guesses.filter((r) => r.status === 429)).toHaveLength(2);
+    expect((await login(user.email.toUpperCase(), 'Password123!')).status).toBe(429);
+
+    const other = await createUser('bystander');
+    expect((await login(other.email, 'Password123!')).status).toBe(201);
+
+    const forgot = await post('/auth/forgot-password', { email: user.email });
+    const reset = await post('/auth/reset-password', {
+      token: forgot.json.devToken,
+      password: 'New-password1',
+    });
+    expect(reset.status).toBeLessThan(300);
+    expect((await login(user.email, 'New-password1')).status).toBe(201);
+  });
+
+  it('limits 2FA guesses on one account', async () => {
+    const user = await createUser('totp-target');
+    const setup = await call('POST', '/auth/2fa/setup', {}, user.token);
+    const secret = setup.json.secret as string;
+    await call('POST', '/auth/2fa/enable', { code: authenticator.generate(secret) }, user.token);
+    const wrong = authenticator.generate(secret) === '000000' ? '111111' : '000000';
+
+    for (let i = 0; i < 10; i++) {
+      expect((await call('POST', '/auth/2fa/disable', { code: wrong }, user.token)).status).toBe(401);
+    }
+    const right = await call(
+      'POST',
+      '/auth/2fa/disable',
+      { code: authenticator.generate(secret) },
+      user.token,
+    );
+    expect(right.status).toBe(429);
+  });
+
   it('verifies an email once', async () => {
     const user = await createUser('verify');
     const sent = await call('POST', '/auth/verify-email/send', undefined, user.token);

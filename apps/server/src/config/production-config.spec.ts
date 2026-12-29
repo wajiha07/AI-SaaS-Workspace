@@ -28,6 +28,16 @@ describe('productionConfigProblems', () => {
     expect(problems).toEqual(['JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must be different']);
   });
 
+  it('rejects the secrets from the example file', () => {
+    const problems = productionConfigProblems({
+      NODE_ENV: 'production',
+      JWT_ACCESS_SECRET: 'change-me-access-secret-min-32-chars!!',
+      JWT_REFRESH_SECRET: 'change-me-refresh-secret-min-32-chars!',
+      DATABASE_URL: 'postgresql://localhost/db',
+    });
+    expect(problems).toEqual([expect.stringContaining('example value')]);
+  });
+
   it('accepts a complete production env', () => {
     expect(
       productionConfigProblems({

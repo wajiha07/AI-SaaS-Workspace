@@ -162,6 +162,7 @@ Set `OPENAI_API_KEY` in `apps/server/.env` for live models. Without credits or a
 
 ```bash
 cp .env.production.example .env
+# set POSTGRES_PASSWORD and the JWT secrets in .env
 pnpm docker:up:app
 ```
 
