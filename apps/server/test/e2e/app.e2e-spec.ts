@@ -146,8 +146,12 @@ describe('auth', () => {
   it('requires the 2FA code, and the challenge token is not an access token', async () => {
     const user = await createUser('twofa');
     const setup = await call('POST', '/auth/2fa/setup', undefined, user.token);
-    const code = () => authenticator.generate(setup.json.secret);
-    expect((await call('POST', '/auth/2fa/enable', { code: code() }, user.token)).status).toBe(201);
+    const code = (secondsAgo = 0) =>
+      authenticator.clone({ epoch: Date.now() - secondsAgo * 1000 }).generate(setup.json.secret);
+    const enable = (value: string) => call('POST', '/auth/2fa/enable', { code: value }, user.token);
+    expect((await enable(code(90))).status).toBe(401);
+    // A code that has just expired is still good.
+    expect((await enable(code(30))).status).toBe(201);
     // Running setup again must not switch 2FA off.
     expect((await call('POST', '/auth/2fa/setup', undefined, user.token)).status).toBe(400);
 

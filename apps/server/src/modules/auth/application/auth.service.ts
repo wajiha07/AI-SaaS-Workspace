@@ -8,7 +8,7 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { OAuthProvider } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
-import { authenticator } from 'otplib';
+import { authenticator as otplibAuthenticator } from 'otplib';
 import * as QRCode from 'qrcode';
 import { randomUUID } from 'crypto';
 import { AuthRepository } from '../infrastructure/auth.repository';
@@ -39,6 +39,12 @@ export interface OAuthProfile {
   accessToken?: string;
   refreshToken?: string;
 }
+
+/**
+ * Also accepts the code just before and just after the current one: a code can
+ * expire while it is being sent, and phone clocks drift.
+ */
+const authenticator = otplibAuthenticator.clone({ window: 1 });
 
 @Injectable()
 export class AuthService {
