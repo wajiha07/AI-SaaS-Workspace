@@ -53,7 +53,7 @@ Stop generation: client aborts fetch; server cancels OpenAI stream via AbortCont
 3. POST /documents/confirm → checks the stored file and plan limit → Document row (status=PENDING)
 4. POST /documents/:id/index → API extracts text (PDF, DOCX, TXT, Markdown, CSV)
 5. Chunk + summarize now, or in the worker when sync=false; status=READY
-6. User asks question → first 8 chunks → LLM answer
+6. User asks question → chunks that best match its words → LLM answer
 ```
 
 ---

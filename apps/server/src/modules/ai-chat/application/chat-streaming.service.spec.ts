@@ -1,11 +1,11 @@
 import type { ConfigService } from '@nestjs/config';
 import type { PrismaService } from '../../../prisma/prisma.service';
-import type { SearchService } from '../../search/application/search.service';
 import type { AiStreamOptions } from '../domain/ai-provider.port';
 import type { MockAiAdapter } from '../infrastructure/mock-ai.adapter';
 import type { OpenAiAdapter } from '../infrastructure/openai.adapter';
 import type { AiUsageService } from './ai-usage.service';
-import { ChatStreamingService } from './chat-streaming.service';
+import { ChatStreamingService, citedNumbers } from './chat-streaming.service';
+import type { WorkspaceContextService } from './workspace-context.service';
 import { PromptBuilderService } from './prompt-builder.service';
 
 type Row = { id: string; role: string; content: string };
@@ -39,7 +39,7 @@ function setup(rows: Row[], onDelta?: () => void) {
     {} as MockAiAdapter,
     new PromptBuilderService(),
     { assertWithinQuota: jest.fn(), recordTokens } as unknown as AiUsageService,
-    {} as SearchService,
+    {} as WorkspaceContextService,
   );
   return { service, sent, findFirst, create, remove, recordTokens };
 }
@@ -80,4 +80,8 @@ describe('ChatStreamingService', () => {
     expect(sent[0]!.messages.slice(1).map((m) => m.content)).toEqual(['question']);
     expect(remove).toHaveBeenCalledWith({ where: { id: '2' } });
   });
+});
+
+it('reads citations from an answer, including Bangla digits', () => {
+  expect([...citedNumbers('Late [2], [4, 5]. দেরি [১২]. Not [x] or 7.')]).toEqual([2, 4, 5, 12]);
 });

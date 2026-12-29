@@ -157,15 +157,15 @@ sequenceDiagram
 
 - **Tasks:** উত্তরের পাশে *Tasks* চাপলে বা `/tasks` লিখলে AI লেখা থেকে ১ থেকে ৮টি task বের করে। Task যায় workspace-এর সবচেয়ে পুরোনো project-এ; কোনো project না থাকলে "AI Inbox" নামে একটি তৈরি হয়।
 - **AI Studio:** summary, email, blog বা code তৈরি।
-- **Ask:** প্রশ্ন দিয়ে project, task, document ও chat খোঁজে, পাওয়া ফলাফল AI-কে দেয়, তারপর উৎসসহ উত্তর দেখায়।
+- **Ask:** AI-কে দেয় document-এর মিলে যাওয়া অংশ (সর্বোচ্চ ৬টি), চলমান task (due date, assignee ও overdue কি না সহ, সর্বোচ্চ ৪০টি), project, আর প্রশ্নকারীর নিজের chat-এর নাম। তারপর উৎসসহ উত্তর দেখায়। বাংলা ও ইংরেজি দুই ভাষাতেই প্রশ্ন করা যায়।
 
 ### Documents
 
 1. ইউজার ফাইল **upload** করেন (সর্বোচ্চ ২৫ MB)। Browser API থেকে একটি সাময়িক ঠিকানা নেয়, সেখানে সরাসরি ফাইল পাঠায়, তারপর API-কে জানায়। S3 key না থাকলে ফাইল API-র disk-এ থাকে।
 2. PDF, Word (.docx), txt, Markdown ও CSV থেকে API নিজেই লেখা বের করে। চাইলে ডকুমেন্টের পেজে লেখা paste-ও করা যায়।
-3. লেখাটি ১২০০ অক্ষরের টুকরোয় (chunk) ভাগ হয়, সর্বোচ্চ ৪০টি।
+3. লেখাটি ১২০০ অক্ষরের টুকরোয় (chunk) ভাগ হয়, পাশাপাশি দুই টুকরোর কিছু লেখা মিলে থাকে। প্রথম ২,০০,০০০ অক্ষর পর্যন্ত নেওয়া হয়।
 4. AI একটি summary বানায় এবং বেশি ব্যবহৃত শব্দ থেকে keyword বের করা হয়।
-5. প্রশ্ন করলে **প্রথম ৮টি chunk** AI-কে দেওয়া হয়। এখানে embedding বা vector search নেই।
+5. প্রশ্ন করলে পুরো ডকুমেন্ট থেকে **প্রশ্নের শব্দের সাথে সবচেয়ে বেশি মেলা chunk** AI-কে দেওয়া হয় (মোট ১৪,০০০ অক্ষর পর্যন্ত)। ছোট ডকুমেন্ট পুরোটাই যায়। কোনো শব্দ না মিললে শুরু, মাঝ ও শেষ থেকে কিছু কিছু অংশ যায়। এখানে embedding বা vector search নেই, তাই এক ভাষার ডকুমেন্টে অন্য ভাষায় প্রশ্ন করলে সঠিক অংশ বাদ পড়তে পারে।
 
 Web অ্যাপ সরাসরি (sync) index করে। API-তে `sync: false` দিলে কাজটি queue-তে যায় এবং Worker সেটি করে।
 
@@ -285,7 +285,7 @@ pnpm --filter @ai-workspace/server start:worker
 
 ### Test
 
-মোট ৩২টি unit test, ১৭টি API e2e test ও ৫টি browser test আছে। GitHub-এ push বা pull request করলে CI সব চালায়। লোকালি চালানোর নিয়ম: [guides/TESTING.md](./guides/TESTING.md)।
+মোট ৪৩টি unit test, ১৯টি API e2e test ও ৫টি browser test আছে। GitHub-এ push বা pull request করলে CI সব চালায়। লোকালি চালানোর নিয়ম: [guides/TESTING.md](./guides/TESTING.md)।
 
 ## ১২. নতুন ডেভেলপার কোথা থেকে শুরু করবেন
 

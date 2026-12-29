@@ -6,6 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { authenticator } from 'otplib';
 import Stripe from 'stripe';
 import { AppModule } from '../../src/app.module';
+import { WorkspaceContextService } from '../../src/modules/ai-chat/application/workspace-context.service';
 import { configureApp } from '../../src/app.setup';
 import { PrismaService } from '../../src/prisma/prisma.service';
 
@@ -325,6 +326,52 @@ describe('documents', () => {
     expect((await call('POST', `/workspaces/${ws}/documents/${bad.json.id}/index`, {}, owner.token)).status).toBe(400);
     const list = await call('GET', `/workspaces/${ws}/documents`, undefined, owner.token);
     expect(list.json.find((d: Json) => d.id === bad.json.id).status).toBe('FAILED');
+  });
+
+  it('answers from anywhere in a long document, in Bangla too', async () => {
+    const owner = await createUser('long');
+    const ws = await createWorkspace(owner);
+    const text = `${'Unrelated filler about office plants. '.repeat(3000)}\nপ্রজেক্টের বাজেট ৫০ লাখ টাকা।\n${'More filler text. '.repeat(500)}`;
+    const doc = await upload(ws, owner.token, Buffer.from(text), 'text/plain', 'plan.txt');
+    const docUrl = `/workspaces/${ws}/documents/${doc.json.id}`;
+    const indexed = await call('POST', `${docUrl}/index`, {}, owner.token);
+    expect(indexed.json.chunkCount).toBeGreaterThan(100);
+
+    const question = 'আমাদের বাজেটের পরিমাণ কত?';
+    const answer = await call('POST', `${docUrl}/ask`, { question }, owner.token);
+    expect(answer.status).toBe(201);
+    expect(answer.json.citations[0].excerpt).toContain('৫০ লাখ');
+
+    const asked = await call('POST', `/workspaces/${ws}/ai/ask`, { question }, owner.token);
+    expect(asked.json.sources).toEqual([
+      expect.objectContaining({ number: 1, type: 'document', id: doc.json.id, excerpt: expect.stringContaining('৫০ লাখ') }),
+    ]);
+  });
+
+  it('gives the workspace assistant due dates and assignees, but nothing private or deleted', async () => {
+    const [owner, member, outsider] = await Promise.all(['asker', 'mate', 'stranger'].map(createUser));
+    const ws = await createWorkspace(owner!);
+    await join(ws, owner!, member!);
+    const add = async (user: User, workspaceId: string, name: string, title: string) => {
+      const project = await call('POST', `/workspaces/${workspaceId}/projects`, { name }, user.token);
+      const task = await call(
+        'POST',
+        `/workspaces/${workspaceId}/projects/${project.json.id}/tasks`,
+        { title, dueAt: '2020-01-01', ...(user === owner ? { assigneeId: member!.id } : {}) },
+        user.token,
+      );
+      expect(task.status).toBe(201);
+      return project.json.id as string;
+    };
+    await add(owner!, ws, 'Launch', 'Book venue');
+    const gone = await add(owner!, ws, 'Old', 'Forgotten thing');
+    await call('DELETE', `/workspaces/${ws}/projects/${gone}`, undefined, owner!.token);
+    await add(outsider!, await createWorkspace(outsider!), 'Other', 'Secret task');
+    await call('POST', `/workspaces/${ws}/chats`, { title: 'Overdue salary talk' }, member!.token);
+
+    const records = await app.get(WorkspaceContextService).gather(ws, owner!.id, 'What is overdue?');
+    expect(records.map((r) => r.title)).toEqual(['Book venue', 'Launch']);
+    expect(records[0]!.context).toContain('assigned to mate; due 2020-01-01 (OVERDUE)');
   });
 
   it('rejects bad uploads', async () => {

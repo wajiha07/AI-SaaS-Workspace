@@ -404,6 +404,8 @@ export const aiApi = {
       model: string;
       notice?: string;
       sources: Array<{
+        /** Matches [1], [2] in the answer. */
+        number: number;
         type: 'project' | 'task' | 'document' | 'chat';
         id: string;
         title: string;

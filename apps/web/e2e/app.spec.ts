@@ -41,6 +41,18 @@ test('a new user gets a workspace and can upload, open, and delete a document', 
   await page.getByRole('button', { name: /download/i }).click();
   expect((await download).suggestedFilename()).toBe('plan.txt');
 
+  await page.getByPlaceholder('What are the key risks?').fill('When is the launch?');
+  await page.getByRole('button', { name: 'Ask', exact: true }).click();
+  await page.getByText('Related passages').click();
+  await expect(page.getByRole('listitem').filter({ hasText: 'first week of March' })).toBeVisible();
+
+  const documentUrl = page.url();
+  await page.goto('/ask');
+  await page.getByLabel('Question').fill('When is the launch?');
+  await page.getByRole('button', { name: 'Ask', exact: true }).click();
+  await expect(page.getByRole('link', { name: /\[1\] plan\.txt.*first week of March/ })).toBeVisible();
+
+  await page.goto(documentUrl);
   page.on('dialog', (dialog) => void dialog.accept());
   await page.getByRole('button', { name: /delete/i }).click();
   await expect(page).toHaveURL(/\/documents$/);

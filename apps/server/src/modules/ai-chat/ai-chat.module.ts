@@ -6,15 +6,14 @@ import { AiChatService } from './application/ai-chat.service';
 import { ChatFoldersService } from './application/chat-folders.service';
 import { PromptTemplatesService } from './application/prompt-templates.service';
 import { ChatStreamingService } from './application/chat-streaming.service';
+import { WorkspaceContextService } from './application/workspace-context.service';
 import { PromptBuilderService } from './application/prompt-builder.service';
 import { AiUsageService } from './application/ai-usage.service';
 import { OpenAiAdapter } from './infrastructure/openai.adapter';
 import { MockAiAdapter } from './infrastructure/mock-ai.adapter';
 import { WorkspaceGuard } from '../../common/guards/workspace.guard';
-import { SearchModule } from '../search/search.module';
 
 @Module({
-  imports: [SearchModule],
   controllers: [
     AiChatController,
     AiToolsController,
@@ -27,6 +26,7 @@ import { SearchModule } from '../search/search.module';
     PromptTemplatesService,
     ChatStreamingService,
     PromptBuilderService,
+    WorkspaceContextService,
     AiUsageService,
     OpenAiAdapter,
     MockAiAdapter,

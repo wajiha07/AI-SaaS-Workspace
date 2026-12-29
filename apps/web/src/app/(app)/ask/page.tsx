@@ -84,17 +84,17 @@ export default function AskPage() {
                 <p className="mt-2 text-sm text-muted-foreground">No matching records.</p>
               ) : (
                 <ul className="mt-2 space-y-2">
-                  {ask.data.sources.map((source, index) => (
+                  {ask.data.sources.map((source) => (
                     <li key={`${source.type}-${source.id}`}>
                       <Link
                         href={source.href}
                         className="block rounded-lg border border-border px-3 py-2 hover:bg-accent"
                       >
                         <p className="text-sm font-medium">
-                          [{index + 1}] {source.title}
+                          [{source.number}] {source.title}
                         </p>
-                        <p className="text-xs capitalize text-muted-foreground">
-                          {source.type}
+                        <p className="text-xs text-muted-foreground">
+                          <span className="capitalize">{source.type}</span>
                           {source.excerpt ? ` · ${source.excerpt}` : ''}
                         </p>
                       </Link>

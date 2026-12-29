@@ -160,6 +160,18 @@ export default function DocumentDetailPage() {
         {answer && (
           <div className="mt-4 whitespace-pre-wrap rounded-lg bg-muted/40 p-4 text-sm">{answer}</div>
         )}
+        {(ask.data?.citations.length ?? 0) > 0 && (
+          <details className="mt-3 text-sm">
+            <summary className="cursor-pointer text-muted-foreground">Related passages</summary>
+            <ul className="mt-2 space-y-2">
+              {ask.data!.citations.map((c) => (
+                <li key={c.chunkIndex} className="border-l-2 border-border pl-3 text-muted-foreground">
+                  {c.excerpt}
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
       </section>
     </div>
   );
