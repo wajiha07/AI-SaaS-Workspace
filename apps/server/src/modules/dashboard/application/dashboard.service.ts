@@ -24,6 +24,12 @@ export class DashboardService {
       ? limits.storageMb * 1024 * 1024
       : null;
 
+    const liveTasks = {
+      workspaceId,
+      deletedAt: null,
+      project: { deletedAt: null, isArchived: false },
+    };
+
     const since14d = daysAgo(14);
     const since7d = daysAgo(7);
 
@@ -49,11 +55,10 @@ export class DashboardService {
       this.prisma.project.count({
         where: { workspaceId, deletedAt: null, isArchived: false },
       }),
-      this.prisma.task.count({ where: { workspaceId, deletedAt: null } }),
+      this.prisma.task.count({ where: liveTasks }),
       this.prisma.task.count({
         where: {
-          workspaceId,
-          deletedAt: null,
+          ...liveTasks,
           status: { notIn: ['DONE', 'CANCELED'] },
         },
       }),
@@ -66,7 +71,7 @@ export class DashboardService {
       this.prisma.workspaceMember.count({ where: { workspaceId } }),
       this.prisma.task.groupBy({
         by: ['status'],
-        where: { workspaceId, deletedAt: null },
+        where: liveTasks,
         _count: { _all: true },
       }),
       this.prisma.project.findMany({
@@ -77,7 +82,7 @@ export class DashboardService {
           id: true,
           name: true,
           updatedAt: true,
-          _count: { select: { tasks: true } },
+          _count: { select: { tasks: { where: { deletedAt: null } } } },
         },
       }),
       this.prisma.chat.findMany({
@@ -105,9 +110,8 @@ export class DashboardService {
       }),
       this.prisma.task.findMany({
         where: {
-          workspaceId,
+          ...liveTasks,
           assigneeId: userId,
-          deletedAt: null,
           status: { notIn: ['DONE', 'CANCELED'] },
         },
         orderBy: [{ dueAt: 'asc' }, { updatedAt: 'desc' }],
@@ -151,8 +155,7 @@ export class DashboardService {
       }),
       this.prisma.task.count({
         where: {
-          workspaceId,
-          deletedAt: null,
+          ...liveTasks,
           status: 'DONE',
           completedAt: { gte: since7d },
         },

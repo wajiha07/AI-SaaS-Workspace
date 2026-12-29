@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { rmSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { authenticator } from 'otplib';
+import { io, type Socket } from 'socket.io-client';
 import Stripe from 'stripe';
 import { AppModule } from '../../src/app.module';
 import { WorkspaceContextService } from '../../src/modules/ai-chat/application/workspace-context.service';
@@ -285,6 +286,103 @@ describe('tasks', () => {
 
     await call('POST', `${url}/comments`, { body: 'Done soon' }, member!.token);
     expect((await waitForNotification(owner!, 'COMMENT')).body).toBe('Done soon');
+  });
+});
+
+describe('projects', () => {
+  it('hides the tasks of deleted and archived projects', async () => {
+    const owner = await createUser('cleaner');
+    const ws = await createWorkspace(owner);
+    const at = `/workspaces/${ws}`;
+    const api = (method: string, path: string, body?: unknown) => call(method, `${at}${path}`, body, owner.token);
+    const add = async (name: string) => {
+      const project = (await api('POST', '/projects', { name })).json.id as string;
+      const task = await api('POST', `/projects/${project}/tasks`, { title: `Task in ${name}`, dueAt: '2030-05-05', assigneeId: owner.id });
+      return { project, task: task.json.id as string };
+    };
+    const kept = await add('Kept');
+    const archived = await add('Archived');
+    const deleted = await add('Deleted');
+    expect((await api('PATCH', `/projects/${archived.project}`, { isArchived: true })).status).toBe(200);
+    expect((await api('DELETE', `/projects/${deleted.project}`)).status).toBe(200);
+
+    const calendar = await api('GET', '/calendar/tasks?from=2030-05-01T00:00:00Z&to=2030-05-31T00:00:00Z');
+    expect(calendar.json.map((t: Json) => t.id)).toEqual([kept.task]);
+    const dashboard = (await api('GET', '/dashboard')).json;
+    expect(dashboard.counts).toMatchObject({ projects: 1, tasks: 1, openTasks: 1 });
+    expect(dashboard.myTasks).toHaveLength(1);
+    // An archived project can still be found.
+    const found = (await api('GET', '/search?q=Task in')).json.tasks.map((t: Json) => t.id);
+    expect(found.sort()).toEqual([kept.task, archived.task].sort());
+    expect((await api('PATCH', `/tasks/${deleted.task}`, { title: 'x' })).status).toBe(404);
+
+    expect((await api('DELETE', `/tasks/${kept.task}`)).status).toBe(200);
+    const list = (await api('GET', '/projects')).json;
+    expect(list.find((p: Json) => p.id === kept.project)._count.tasks).toBe(0);
+  });
+
+  it('rejects labels and sprints from elsewhere', async () => {
+    const [owner, other] = await Promise.all(['labels', 'elsewhere'].map(createUser));
+    const setup = async (user: User) => {
+      const at = `/workspaces/${await createWorkspace(user)}`;
+      const project = (await call('POST', `${at}/projects`, { name: 'P' }, user.token)).json.id;
+      const task = (await call('POST', `${at}/projects/${project}/tasks`, { title: 'T' }, user.token)).json.id;
+      const label = (await call('POST', `${at}/labels`, { name: 'Private name', projectId: project }, user.token)).json.id;
+      const sprint = (await call('POST', `${at}/projects/${project}/sprints`, { name: 'S' }, user.token)).json.id;
+      return { at, task, label, sprint };
+    };
+    const mine = await setup(owner!);
+    const theirs = await setup(other!);
+    const labels = (id: string) => call('POST', `${mine.at}/tasks/${mine.task}/labels`, { labelIds: [id] }, owner!.token);
+    const sprint = (sprintId: string) => call('PATCH', `${mine.at}/tasks/${mine.task}`, { sprintId }, owner!.token);
+    expect((await labels(theirs.label)).status).toBe(404);
+    expect((await sprint(theirs.sprint)).status).toBe(404);
+    expect((await labels(mine.label)).status).toBe(201);
+    expect((await sprint(mine.sprint)).status).toBe(200);
+  });
+});
+
+describe('members', () => {
+  it('shows who is online, and cuts off someone who is removed', async () => {
+    const [owner, member] = await Promise.all(['boss', 'leaver'].map(createUser));
+    const ws = await createWorkspace(owner!);
+    await join(ws, owner!, member!);
+    const project = (await call('POST', `/workspaces/${ws}/projects`, { name: 'P' }, owner!.token)).json.id;
+    const tasks = `/workspaces/${ws}/projects/${project}/tasks`;
+    const task = (await call('POST', tasks, { title: 'Theirs', assigneeId: member!.id }, owner!.token)).json.id;
+
+    const sockets: Socket[] = [];
+    const connect = async (user: User) => {
+      const socket = io(`${new URL(base).origin}/realtime`, { auth: { token: user.token }, transports: ['websocket'] });
+      sockets.push(socket);
+      const joined = await socket.timeout(5000).emitWithAck('workspace:join', { workspaceId: ws });
+      await socket.timeout(5000).emitWithAck('project:join', { projectId: project });
+      return { socket, joined };
+    };
+    try {
+      const first = await connect(owner!);
+      expect(first.joined.online).toHaveLength(1);
+      const second = await connect(member!);
+      expect(second.joined.online.map((u: Json) => u.userId).sort()).toEqual([owner!.id, member!.id].sort());
+
+      const seen: string[] = [];
+      second.socket.onAny((event) => seen.push(event));
+      const left = new Promise<Json>((resolve) => first.socket.once('presence:leave', resolve));
+      const removed = await call('DELETE', `/workspaces/${ws}/members/${member!.id}`, undefined, owner!.token);
+      expect(removed.status).toBe(200);
+      expect((await left).userId).toBe(member!.id);
+
+      const ownerSaw = new Promise((resolve) => first.socket.once('task:created', resolve));
+      await call('POST', tasks, { title: 'After' }, owner!.token);
+      await ownerSaw;
+      await second.socket.timeout(5000).emitWithAck('presence:ping', {});
+      expect(seen).toEqual([]);
+      const board = await call('GET', tasks, undefined, owner!.token);
+      expect(board.json.find((t: Json) => t.id === task).assignee).toBeNull();
+      expect((await second.socket.timeout(5000).emitWithAck('workspace:join', { workspaceId: ws })).ok).toBe(false);
+    } finally {
+      sockets.forEach((socket) => socket.disconnect());
+    }
   });
 });
 

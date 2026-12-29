@@ -42,6 +42,7 @@ export class UpdateProjectDto {
 
   @ApiPropertyOptional()
   @IsOptional()
+  @IsBoolean()
   isArchived?: boolean;
 }
 
@@ -101,6 +102,7 @@ export class UpdateTaskDto {
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
+  @MaxLength(10000)
   description?: string;
 
   @ApiPropertyOptional()

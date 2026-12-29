@@ -86,6 +86,17 @@ test('an invited person joins from the link and can switch workspaces', async ({
 
   await page.goto('/notifications');
   await expect(page.getByText(`${invited} joined Olga's Workspace`)).toBeVisible();
+
+  await page.goto('/settings/workspace');
+  await expect(page.getByLabel('Role of Olga')).toHaveCount(0);
+  const saved = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.ok());
+  await page.getByLabel('Role of Ivan').selectOption('GUEST');
+  await saved;
+  await page.reload();
+  await expect(page.getByLabel('Role of Ivan')).toHaveValue('GUEST');
+  page.on('dialog', (dialog) => void dialog.accept());
+  await page.getByRole('button', { name: 'Remove Ivan' }).click();
+  await expect(page.getByLabel('Role of Ivan')).toHaveCount(0);
 });
 
 test('two-factor sign-in, and ?next= cannot leave the site', async ({ page }) => {
@@ -133,6 +144,53 @@ test('a task can be dragged to another column and edited', async ({ page }) => {
 
   await page.reload();
   await expect(card('Done')).toContainText('High');
+});
+
+test('tasks and projects can be edited, archived, and deleted', async ({ page }) => {
+  await register(page, 'Ed');
+  page.on('dialog', (dialog) => void dialog.accept());
+  await page.goto('/projects');
+  await page.getByLabel('New project name').fill('Launhc');
+  await page.getByRole('button', { name: 'Create' }).click();
+  await page.getByRole('link', { name: /Launhc/ }).click();
+
+  await page.getByLabel('Task title').fill('Drfat');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByRole('button', { name: 'Drfat' }).click();
+  const details = page.getByRole('complementary', { name: 'Task details' });
+  await details.getByLabel('Title').fill('Draft');
+  await details.getByLabel('Description').fill('First version');
+  await details.getByLabel('Due date').fill('2030-03-09');
+  await details.getByRole('button', { name: 'Save changes' }).click();
+  await expect(details.getByRole('button', { name: 'Save changes' })).toHaveCount(0);
+  await details.getByLabel('Status').selectOption('BACKLOG');
+  const backlog = page.getByRole('region', { name: 'Backlog' });
+  await expect(backlog.getByRole('button', { name: /Draft/ })).toContainText('Mar 9');
+
+  await page.reload();
+  await backlog.getByRole('button', { name: /Draft/ }).click();
+  await expect(details.getByLabel('Description')).toHaveValue('First version');
+  await details.getByRole('button', { name: 'Delete task' }).click();
+  await expect(details).toHaveCount(0);
+  await expect(page.getByText('Draft')).toHaveCount(0);
+
+  const settings = page.getByRole('form', { name: 'Project settings' });
+  await page.getByRole('button', { name: 'Edit project' }).click();
+  await settings.getByLabel('Project name').fill('Launch');
+  await settings.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('heading', { name: 'Launch' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Edit project' }).click();
+  await settings.getByRole('button', { name: 'Archive' }).click();
+  await expect(settings.getByRole('button', { name: 'Restore' })).toBeVisible();
+  await page.goto('/projects');
+  await expect(page.getByText('Archived (1)')).toBeVisible();
+  await page.getByText('Archived (1)').click();
+  await page.getByRole('link', { name: /Launch/ }).click();
+  await page.getByRole('button', { name: 'Edit project' }).click();
+  await settings.getByRole('button', { name: 'Delete project' }).click();
+  await expect(page).toHaveURL(/\/projects$/);
+  await expect(page.getByText('No projects yet')).toBeVisible();
 });
 
 test('on a phone the menu opens as a drawer and signs out from the account menu', async ({

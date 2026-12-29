@@ -6,6 +6,7 @@ import { useMemo, useState } from 'react';
 import { Button, Input, Skeleton, cn } from '@ai-workspace/ui';
 import { useAuthStore } from '@/stores/auth-store';
 import { projectApi, type CalendarTask } from '@/lib/api';
+import { dateInputValue, dueStamp } from '@/lib/format';
 
 type View = 'month' | 'week' | 'agenda';
 
@@ -28,17 +29,6 @@ function sameDay(a: Date, b: Date) {
     a.getMonth() === b.getMonth() &&
     a.getDate() === b.getDate()
   );
-}
-
-function dueStamp(date: Date) {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate(), 12).toISOString();
-}
-
-function dateInputValue(iso: string) {
-  const date = new Date(iso);
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${date.getFullYear()}-${month}-${day}`;
 }
 
 function rangeEnd(date: Date) {

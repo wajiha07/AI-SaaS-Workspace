@@ -111,7 +111,11 @@ export class WorkspaceContextService {
     } as const;
     const [open, found] = await Promise.all([
       this.prisma.task.findMany({
-        where: { ...where, status: { notIn: ['DONE', 'CANCELED'] } },
+        where: {
+          ...where,
+          project: { deletedAt: null, isArchived: false },
+          status: { notIn: ['DONE', 'CANCELED'] },
+        },
         orderBy: [{ dueAt: { sort: 'asc', nulls: 'last' } }, { updatedAt: 'desc' }],
         take: MAX_TASKS,
         select,

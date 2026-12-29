@@ -487,7 +487,7 @@ export class ChatStreamingService {
     let project = projectId
       ? await this.prisma.project.findFirst({ where: { id: projectId, workspaceId, deletedAt: null } })
       : await this.prisma.project.findFirst({
-          where: { workspaceId, deletedAt: null },
+          where: { workspaceId, deletedAt: null, isArchived: false },
           orderBy: { createdAt: 'asc' },
         });
     if (!project) {

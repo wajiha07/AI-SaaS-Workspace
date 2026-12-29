@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import { useAuthStore } from '@/stores/auth-store';
 
@@ -17,6 +17,7 @@ export type TypingUser = {
 
 export function useRealtime(workspaceId?: string) {
   const accessToken = useAuthStore((s) => s.accessToken);
+  const selfId = useAuthStore((s) => s.user?.id);
   const socketRef = useRef<Socket | null>(null);
   const [online, setOnline] = useState(false);
   const [presence, setPresence] = useState<PresenceUser[]>([]);
@@ -39,7 +40,13 @@ export function useRealtime(workspaceId?: string) {
     socket.on('connect', () => {
       setOnline(true);
       socket.emit('user:subscribe');
-      if (workspaceId) socket.emit('workspace:join', { workspaceId });
+      if (workspaceId) {
+        socket.emit(
+          'workspace:join',
+          { workspaceId },
+          (reply?: { online?: PresenceUser[] }) => setPresence(reply?.online ?? []),
+        );
+      }
     });
     socket.on('disconnect', () => setOnline(false));
 
@@ -100,7 +107,8 @@ export function useRealtime(workspaceId?: string) {
 
   return {
     online,
-    presence,
+    /** Other people with this workspace open. */
+    presence: useMemo(() => presence.filter((p) => p.userId !== selfId), [presence, selfId]),
     typing,
     lastTaskEvent,
     socket: socketRef,

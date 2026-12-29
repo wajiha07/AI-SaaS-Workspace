@@ -8,6 +8,7 @@ import { workspaceApi } from '@/lib/api';
 
 export default function WorkspaceSettingsPage() {
   const workspace = useAuthStore((s) => s.workspace);
+  const user = useAuthStore((s) => s.user);
   const qc = useQueryClient();
   const [email, setEmail] = useState('');
   const [role, setRole] = useState('MEMBER');
@@ -32,6 +33,22 @@ export default function WorkspaceSettingsPage() {
       void qc.invalidateQueries({ queryKey: ['invites', workspace?.id] });
     },
   });
+
+  const refreshMembers = () => {
+    void qc.invalidateQueries({ queryKey: ['members', workspace?.id] });
+    void qc.invalidateQueries({ queryKey: ['project', workspace?.id] });
+  };
+  const changeRole = useMutation({
+    mutationFn: (change: { userId: string; role: string }) =>
+      workspaceApi.updateMemberRole(workspace!.id, change.userId, change.role),
+    onSettled: refreshMembers,
+  });
+  const removeMember = useMutation({
+    mutationFn: (userId: string) => workspaceApi.removeMember(workspace!.id, userId),
+    onSettled: refreshMembers,
+  });
+  const isOwner = workspace?.role === 'OWNER';
+  const memberError = changeRole.error ?? removeMember.error;
 
   return (
     <div className="space-y-6">
@@ -68,15 +85,73 @@ export default function WorkspaceSettingsPage() {
         ) : (
           <ul className="mt-3 space-y-2 text-sm">
             {(members.data ?? []).map((m) => (
-              <li key={m.user.id} className="flex justify-between">
-                <span>
+              <li key={m.user.id} className="flex min-h-9 flex-wrap items-center gap-2">
+                <span className="mr-auto min-w-0 break-words">
                   {m.user.name}{' '}
-                  <span className="text-muted-foreground">({m.user.email})</span>
+                  <span className="text-muted-foreground">
+                    ({m.user.email}){m.user.id === user?.id && ' · you'}
+                  </span>
                 </span>
-                <Badge>{m.role}</Badge>
+                {/* Only an owner may change another owner, and nobody changes themselves here. */}
+                {canInvite && m.user.id !== user?.id && (isOwner || m.role !== 'OWNER') ? (
+                  <select
+                    aria-label={`Role of ${m.user.name}`}
+                    className="h-9 rounded-md border border-border bg-background px-2 text-sm"
+                    value={
+                      changeRole.isPending && changeRole.variables.userId === m.user.id
+                        ? changeRole.variables.role
+                        : m.role
+                    }
+                    disabled={changeRole.isPending}
+                    onChange={(e) => {
+                      const role = e.target.value;
+                      if (
+                        role === 'OWNER' &&
+                        !window.confirm(
+                          `Make ${m.user.name} an owner? Owners control billing and can change other owners.`,
+                        )
+                      ) {
+                        return;
+                      }
+                      changeRole.mutate({ userId: m.user.id, role });
+                    }}
+                  >
+                    {isOwner && <option value="OWNER">Owner</option>}
+                    <option value="MANAGER">Manager</option>
+                    <option value="MEMBER">Member</option>
+                    <option value="GUEST">Guest</option>
+                  </select>
+                ) : (
+                  <Badge>{m.role}</Badge>
+                )}
+                {canInvite && m.user.id !== user?.id && m.role !== 'OWNER' && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="text-destructive"
+                    aria-label={`Remove ${m.user.name}`}
+                    disabled={removeMember.isPending}
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          `Remove ${m.user.name} from this workspace? Their open tasks become unassigned.`,
+                        )
+                      ) {
+                        removeMember.mutate(m.user.id);
+                      }
+                    }}
+                  >
+                    Remove
+                  </Button>
+                )}
               </li>
             ))}
           </ul>
+        )}
+        {memberError && (
+          <p className="mt-3 text-sm text-destructive" role="alert">
+            {memberError.message}
+          </p>
         )}
       </div>
 

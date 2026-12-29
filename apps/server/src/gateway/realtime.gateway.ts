@@ -1,6 +1,7 @@
 import {
   ConnectedSocket,
   MessageBody,
+  OnGatewayConnection,
   OnGatewayDisconnect,
   OnGatewayInit,
   SubscribeMessage,
@@ -10,7 +11,7 @@ import {
 import { Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
-import { Namespace, Server, Socket } from 'socket.io';
+import { Namespace, Socket } from 'socket.io';
 import { PrismaService } from '../prisma/prisma.service';
 
 type AuthedSocket = Socket & {
@@ -21,11 +22,11 @@ type AuthedSocket = Socket & {
   namespace: '/realtime',
   cors: { origin: true, credentials: true },
 })
-export class RealtimeGateway implements OnGatewayInit, OnGatewayDisconnect {
+export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect {
   private readonly logger = new Logger(RealtimeGateway.name);
 
   @WebSocketServer()
-  server!: Server;
+  server!: Namespace;
 
   constructor(
     private readonly jwt: JwtService,
@@ -68,14 +69,43 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayDisconnect {
     this.logger.debug(`WS connected ${user.id}`);
   }
 
-  handleDisconnect(client: AuthedSocket) {
-    const workspaceId = client.data.workspaceId;
-    const userId = client.data.userId;
-    if (workspaceId && userId) {
-      client.to(`workspace:${workspaceId}`).emit('presence:leave', {
-        userId,
-        name: client.data.name,
-      });
+  async handleConnection(client: AuthedSocket) {
+    if (client.data.userId) await client.join(`user:${client.data.userId}`);
+  }
+
+  async handleDisconnect(client: AuthedSocket) {
+    await this.leaveWorkspace(client);
+  }
+
+  private async leaveWorkspace(client: AuthedSocket) {
+    const { workspaceId, userId, name } = client.data;
+    if (!workspaceId || !userId) return;
+    client.data.workspaceId = undefined;
+    await client.leave(`workspace:${workspaceId}`);
+    // One person can have several tabs, and a page can open more than one connection.
+    const online = await this.onlineUsers(workspaceId);
+    if (!online.some((user) => user.userId === userId)) {
+      this.emitToWorkspace(workspaceId, 'presence:leave', { userId, name });
+    }
+  }
+
+  private async onlineUsers(workspaceId: string) {
+    const sockets = await this.server.in(`workspace:${workspaceId}`).fetchSockets();
+    const users = new Map<string, { userId: string; name?: string }>();
+    for (const { data } of sockets as unknown as AuthedSocket[]) {
+      if (data.userId) users.set(data.userId, { userId: data.userId, name: data.name });
+    }
+    return [...users.values()];
+  }
+
+  /** Stops live updates to someone who is no longer a member. */
+  async removeFromWorkspace(workspaceId: string, userId: string) {
+    for (const socket of [...this.server.sockets.values()] as AuthedSocket[]) {
+      if (socket.data.userId !== userId) continue;
+      for (const room of [...socket.rooms]) {
+        if (room.startsWith('project:')) await socket.leave(room);
+      }
+      if (socket.data.workspaceId === workspaceId) await this.leaveWorkspace(socket);
     }
   }
 
@@ -96,16 +126,14 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayDisconnect {
     });
     if (!member) return { ok: false, error: 'Not a member' };
 
-    if (client.data.workspaceId) {
-      await client.leave(`workspace:${client.data.workspaceId}`);
-    }
+    if (client.data.workspaceId !== body.workspaceId) await this.leaveWorkspace(client);
     client.data.workspaceId = body.workspaceId;
     await client.join(`workspace:${body.workspaceId}`);
     client.to(`workspace:${body.workspaceId}`).emit('presence:join', {
       userId: client.data.userId,
       name: client.data.name,
     });
-    return { ok: true };
+    return { ok: true, online: await this.onlineUsers(body.workspaceId) };
   }
 
   @SubscribeMessage('presence:ping')

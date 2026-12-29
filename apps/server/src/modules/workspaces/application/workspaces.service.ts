@@ -4,6 +4,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PlanTier, Prisma, WorkspaceRole } from '@prisma/client';
@@ -13,6 +14,7 @@ import { effectivePlan } from '../../../common/plan/effective-plan.util';
 import { PlanLimitsService } from '../../../common/plan/plan-limits.service';
 import { EmailService } from '../../auth/infrastructure/email.service';
 import { NotificationsService } from '../../notifications/application/notifications.service';
+import { RealtimeGateway } from '../../../gateway/realtime.gateway';
 import { generateToken, hashToken } from '../../../common/utils/crypto.util';
 import type {
   CreateWorkspaceDto,
@@ -31,6 +33,7 @@ export class WorkspacesService {
     private readonly email: EmailService,
     private readonly notifications: NotificationsService,
     private readonly limits: PlanLimitsService,
+    @Optional() private readonly realtime?: RealtimeGateway,
   ) {}
 
   async listForUser(userId: string) {
@@ -375,9 +378,21 @@ export class WorkspacesService {
     if (member.role === 'OWNER') {
       throw new ForbiddenException('Cannot remove an owner; transfer ownership first');
     }
-    await this.prisma.workspaceMember.delete({
-      where: { workspaceId_userId: { workspaceId, userId: memberUserId } },
-    });
+    await this.prisma.$transaction([
+      this.prisma.workspaceMember.delete({
+        where: { workspaceId_userId: { workspaceId, userId: memberUserId } },
+      }),
+      // Someone who has left cannot finish them.
+      this.prisma.task.updateMany({
+        where: {
+          workspaceId,
+          assigneeId: memberUserId,
+          status: { notIn: ['DONE', 'CANCELED'] },
+        },
+        data: { assigneeId: null },
+      }),
+    ]);
+    await this.realtime?.removeFromWorkspace(workspaceId, memberUserId);
     return { success: true };
   }
 }

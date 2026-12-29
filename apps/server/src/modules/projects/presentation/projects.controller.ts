@@ -91,8 +91,12 @@ export class ProjectsController {
 
   @Delete('projects/:projectId')
   @RequirePermissions(PERMISSIONS.PROJECT_DELETE)
-  remove(@Param('workspaceId') workspaceId: string, @Param('projectId') projectId: string) {
-    return this.projects.remove(workspaceId, projectId);
+  remove(
+    @Param('workspaceId') workspaceId: string,
+    @Param('projectId') projectId: string,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.projects.remove(workspaceId, projectId, user.id);
   }
 
   @Get('projects/:projectId/tasks')
@@ -125,8 +129,12 @@ export class ProjectsController {
 
   @Delete('tasks/:taskId')
   @RequirePermissions(PERMISSIONS.TASK_DELETE)
-  removeTask(@Param('workspaceId') workspaceId: string, @Param('taskId') taskId: string) {
-    return this.projects.removeTask(workspaceId, taskId);
+  removeTask(
+    @Param('workspaceId') workspaceId: string,
+    @Param('taskId') taskId: string,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.projects.removeTask(workspaceId, taskId, user.id);
   }
 
   @Get('tasks/:taskId/comments')

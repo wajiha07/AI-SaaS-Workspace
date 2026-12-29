@@ -144,6 +144,10 @@ export const workspaceApi = {
         user: { id: string; name: string; email: string; avatarUrl: string | null };
       }>
     >(`/workspaces/${workspaceId}/members`),
+  updateMemberRole: (workspaceId: string, userId: string, role: string) =>
+    apiClient(`/workspaces/${workspaceId}/members/${userId}`, { method: 'PATCH', body: { role } }),
+  removeMember: (workspaceId: string, userId: string) =>
+    apiClient(`/workspaces/${workspaceId}/members/${userId}`, { method: 'DELETE' }),
 };
 
 export type CalendarTask = {
@@ -156,9 +160,19 @@ export type CalendarTask = {
   assignee: { id: string; name: string } | null;
 };
 
+/** First part of the query keys that hold calendar tasks. */
+export const CALENDAR_QUERIES = ['calendar', 'calendar-overdue', 'calendar-unscheduled'];
+
 export const projectApi = {
   list: (workspaceId: string) =>
-    apiClient<Array<{ id: string; name: string; description: string | null; _count: { tasks: number } }>>(
+    apiClient<Array<{
+        id: string;
+        name: string;
+        description: string | null;
+        isArchived: boolean;
+        _count: { tasks: number };
+      }>
+    >(
       `/workspaces/${workspaceId}/projects`,
     ),
   create: (workspaceId: string, name: string, description?: string) =>
@@ -170,9 +184,12 @@ export const projectApi = {
     apiClient<{
       id: string;
       name: string;
+      description: string | null;
+      isArchived: boolean;
       tasks: Array<{
         id: string;
         title: string;
+        description: string | null;
         status: string;
         priority: string;
         dueAt: string | null;
@@ -190,6 +207,13 @@ export const projectApi = {
         endDate: string | null;
       }>;
     }>(`/workspaces/${workspaceId}/projects/${projectId}`),
+  update: (
+    workspaceId: string,
+    projectId: string,
+    data: { name?: string; description?: string; isArchived?: boolean },
+  ) => apiClient(`/workspaces/${workspaceId}/projects/${projectId}`, { method: 'PATCH', body: data }),
+  remove: (workspaceId: string, projectId: string) =>
+    apiClient(`/workspaces/${workspaceId}/projects/${projectId}`, { method: 'DELETE' }),
   createTask: (
     workspaceId: string,
     projectId: string,
@@ -204,6 +228,8 @@ export const projectApi = {
       method: 'PATCH',
       body: data,
     }),
+  removeTask: (workspaceId: string, taskId: string) =>
+    apiClient(`/workspaces/${workspaceId}/tasks/${taskId}`, { method: 'DELETE' }),
   listLabels: (workspaceId: string, projectId?: string) => {
     const qs = projectId ? `?projectId=${projectId}` : '';
     return apiClient<Array<{ id: string; name: string; color: string }>>(

@@ -40,7 +40,7 @@ export class ProjectsService {
     return this.prisma.project.findMany({
       where: { workspaceId, deletedAt: null },
       orderBy: { createdAt: 'desc' },
-      include: { _count: { select: { tasks: true } } },
+      include: { _count: { select: { tasks: { where: { deletedAt: null } } } } },
     });
   }
 
@@ -88,11 +88,18 @@ export class ProjectsService {
     });
   }
 
-  async remove(workspaceId: string, projectId: string) {
-    await this.ensureProject(workspaceId, projectId);
+  async remove(workspaceId: string, projectId: string, actorId: string) {
+    const project = await this.ensureProject(workspaceId, projectId);
     await this.prisma.project.update({
       where: { id: projectId },
       data: { deletedAt: new Date() },
+    });
+    void this.activity?.record({
+      workspaceId,
+      actorId,
+      projectId,
+      verb: 'project.deleted',
+      summary: `Deleted project “${project.name}”`,
     });
     return { success: true };
   }
@@ -115,6 +122,7 @@ export class ProjectsService {
       where: {
         workspaceId,
         deletedAt: null,
+        project: { deletedAt: null, isArchived: false },
         dueAt: { gte: from, lte: to },
         ...(projectId ? { projectId } : {}),
       },
@@ -131,6 +139,7 @@ export class ProjectsService {
       where: {
         workspaceId,
         deletedAt: null,
+        project: { deletedAt: null, isArchived: false },
         dueAt: null,
         status: { notIn: ['DONE', 'CANCELED'] },
         ...(projectId ? { projectId } : {}),
@@ -147,6 +156,7 @@ export class ProjectsService {
   async createTask(workspaceId: string, projectId: string, creatorId: string, dto: CreateTaskDto) {
     await this.ensureProject(workspaceId, projectId);
     if (dto.assigneeId) await this.ensureMember(workspaceId, dto.assigneeId);
+    if (dto.sprintId) await this.ensureSprint(workspaceId, projectId, dto.sprintId);
     const maxPos = await this.prisma.task.aggregate({
       where: { projectId, deletedAt: null },
       _max: { position: true },
@@ -187,11 +197,9 @@ export class ProjectsService {
   }
 
   async updateTask(workspaceId: string, taskId: string, actorId: string, dto: UpdateTaskDto) {
-    const task = await this.prisma.task.findFirst({
-      where: { id: taskId, workspaceId, deletedAt: null },
-    });
-    if (!task) throw new NotFoundException('Task not found');
+    const task = await this.ensureTask(workspaceId, taskId);
     if (dto.assigneeId) await this.ensureMember(workspaceId, dto.assigneeId);
+    if (dto.sprintId) await this.ensureSprint(workspaceId, task.projectId, dto.sprintId);
 
     const updated = await this.prisma.task.update({
       where: { id: taskId },
@@ -205,7 +213,7 @@ export class ProjectsService {
         dueAt: dto.dueAt === undefined ? undefined : dto.dueAt ? new Date(dto.dueAt) : null,
         estimateMin: dto.estimateMin,
         position: dto.position,
-        completedAt: dto.status === 'DONE' ? new Date() : dto.status ? null : undefined,
+        completedAt: dto.status === 'DONE' ? (task.completedAt ?? new Date()) : dto.status ? null : undefined,
       },
       include: {
         assignee: { select: { id: true, name: true, avatarUrl: true } },
@@ -235,11 +243,8 @@ export class ProjectsService {
     return updated;
   }
 
-  async removeTask(workspaceId: string, taskId: string) {
-    const task = await this.prisma.task.findFirst({
-      where: { id: taskId, workspaceId, deletedAt: null },
-    });
-    if (!task) throw new NotFoundException('Task not found');
+  async removeTask(workspaceId: string, taskId: string, actorId: string) {
+    const task = await this.ensureTask(workspaceId, taskId);
     await this.prisma.task.update({
       where: { id: taskId },
       data: { deletedAt: new Date() },
@@ -252,14 +257,19 @@ export class ProjectsService {
       projectId: task.projectId,
       taskId,
     });
+    void this.activity?.record({
+      workspaceId,
+      actorId,
+      projectId: task.projectId,
+      taskId,
+      verb: 'task.deleted',
+      summary: `Deleted task “${task.title}”`,
+    });
     return { success: true };
   }
 
   async addComment(workspaceId: string, taskId: string, authorId: string, dto: CreateCommentDto) {
-    const task = await this.prisma.task.findFirst({
-      where: { id: taskId, workspaceId, deletedAt: null },
-    });
-    if (!task) throw new NotFoundException('Task not found');
+    const task = await this.ensureTask(workspaceId, taskId);
     const comment = await this.prisma.taskComment.create({
       data: { taskId, authorId, body: dto.body },
       include: {
@@ -300,10 +310,7 @@ export class ProjectsService {
   }
 
   async listComments(workspaceId: string, taskId: string) {
-    const task = await this.prisma.task.findFirst({
-      where: { id: taskId, workspaceId, deletedAt: null },
-    });
-    if (!task) throw new NotFoundException('Task not found');
+    await this.ensureTask(workspaceId, taskId);
     return this.prisma.taskComment.findMany({
       where: { taskId, deletedAt: null },
       orderBy: { createdAt: 'asc' },
@@ -402,15 +409,22 @@ export class ProjectsService {
   }
 
   async setTaskLabels(workspaceId: string, taskId: string, labelIds: string[]) {
-    const task = await this.prisma.task.findFirst({
-      where: { id: taskId, workspaceId, deletedAt: null },
+    const task = await this.ensureTask(workspaceId, taskId);
+
+    const wanted = [...new Set(labelIds)];
+    const usable = await this.prisma.label.count({
+      where: {
+        id: { in: wanted },
+        workspaceId,
+        OR: [{ projectId: task.projectId }, { projectId: null }],
+      },
     });
-    if (!task) throw new NotFoundException('Task not found');
+    if (usable !== wanted.length) throw new NotFoundException('Label not found');
 
     await this.prisma.$transaction([
       this.prisma.taskLabel.deleteMany({ where: { taskId } }),
       this.prisma.taskLabel.createMany({
-        data: labelIds.map((labelId) => ({ taskId, labelId })),
+        data: wanted.map((labelId) => ({ taskId, labelId })),
         skipDuplicates: true,
       }),
     ]);
@@ -424,10 +438,7 @@ export class ProjectsService {
   // ─── Time tracking ─────────────────────────────────────────────────────────
 
   async listTimeEntries(workspaceId: string, taskId: string) {
-    const task = await this.prisma.task.findFirst({
-      where: { id: taskId, workspaceId, deletedAt: null },
-    });
-    if (!task) throw new NotFoundException('Task not found');
+    await this.ensureTask(workspaceId, taskId);
     return this.prisma.timeEntry.findMany({
       where: { taskId },
       orderBy: { startedAt: 'desc' },
@@ -436,10 +447,7 @@ export class ProjectsService {
   }
 
   async startTimer(workspaceId: string, taskId: string, userId: string, note?: string) {
-    const task = await this.prisma.task.findFirst({
-      where: { id: taskId, workspaceId, deletedAt: null },
-    });
-    if (!task) throw new NotFoundException('Task not found');
+    await this.ensureTask(workspaceId, taskId);
 
     const open = await this.prisma.timeEntry.findFirst({
       where: { taskId, userId, endedAt: null },
@@ -479,10 +487,7 @@ export class ProjectsService {
     userId: string,
     dto: CreateTimeEntryDto,
   ) {
-    const task = await this.prisma.task.findFirst({
-      where: { id: taskId, workspaceId, deletedAt: null },
-    });
-    if (!task) throw new NotFoundException('Task not found');
+    await this.ensureTask(workspaceId, taskId);
 
     const startedAt = new Date(dto.startedAt);
     const endedAt = dto.endedAt ? new Date(dto.endedAt) : null;
@@ -525,6 +530,14 @@ export class ProjectsService {
       .findUnique({ where: { workspaceId_userId: { workspaceId, userId: input.userId } } })
       .catch(() => null);
     if (member) await this.notifications.notify({ ...input, workspaceId });
+  }
+
+  private async ensureTask(workspaceId: string, taskId: string) {
+    const task = await this.prisma.task.findFirst({
+      where: { id: taskId, workspaceId, deletedAt: null, project: { deletedAt: null } },
+    });
+    if (!task) throw new NotFoundException('Task not found');
+    return task;
   }
 
   private async ensureMember(workspaceId: string, userId: string) {

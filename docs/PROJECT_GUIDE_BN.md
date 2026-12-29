@@ -107,6 +107,7 @@ Backend-এর বেশিরভাগ module একই নিয়মে স�
 
 ### Workspace ও invite
 
+- **Settings > Workspace** থেকে OWNER ও MANAGER সদস্যদের role বদলাতে বা সদস্য বাদ দিতে পারেন। বাদ দিলে তাঁর চলমান task-এর assignee খালি হয় এবং লাইভ আপডেট সাথে সাথে বন্ধ হয়।
 - Sidebar-এর উপরের বাটন থেকে workspace বদলানো বা নতুন workspace খোলা যায়।
 - **Settings > Workspace** থেকে invite করলে email যায়। Email চালু না থাকলে একটি link দেখায়, সেটি নিজে পাঠাতে হয়।
 - Invite শুধু ঐ email-এর অ্যাকাউন্ট দিয়েই গ্রহণ করা যায়। একই email-এ নতুন invite দিলে আগের link বাতিল হয়।
@@ -172,6 +173,9 @@ Web অ্যাপ সরাসরি (sync) index করে। API-তে `syn
 ### Projects
 
 - Kanban-এর task-এ assignee, priority, due date, label, comment ও sprint থাকে।
+- Task-এ ক্লিক করলে title, description ও due date বদলানো যায়। Backlog ও Canceled কলাম শুধু সেখানে task থাকলে দেখা যায়।
+- Project-এর নামের পাশের বাটন থেকে নাম ও description বদলানো, archive করা বা delete করা যায়। Archive বা delete করা project-এর task calendar ও dashboard-এ আসে না। Archive করা project ফেরানো যায়, আর plan-এর project সীমায় গোনা হয়।
+- Task ও project delete করতে পারেন শুধু OWNER ও MANAGER।
 - একটি project-এ একসাথে একটি sprint active করা যায়।
 - Timer চালু ও বন্ধ করে সময়ের হিসাব রাখা যায়।
 - Delete করলে সাধারণত ডেটা মোছে না, শুধু `deletedAt` বসে (soft delete)।
@@ -285,7 +289,7 @@ pnpm --filter @ai-workspace/server start:worker
 
 ### Test
 
-মোট ৪৩টি unit test, ১৯টি API e2e test ও ৫টি browser test আছে। GitHub-এ push বা pull request করলে CI সব চালায়। লোকালি চালানোর নিয়ম: [guides/TESTING.md](./guides/TESTING.md)।
+মোট ৪৩টি unit test, ২২টি API e2e test ও ৬টি browser test আছে। GitHub-এ push বা pull request করলে CI সব চালায়। লোকালি চালানোর নিয়ম: [guides/TESTING.md](./guides/TESTING.md)।
 
 ## ১২. নতুন ডেভেলপার কোথা থেকে শুরু করবেন
 

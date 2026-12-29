@@ -8,6 +8,7 @@ import { useAuthStore } from '@/stores/auth-store';
 import { aiApi, chatApi, chatFolderApi, promptTemplateApi } from '@/lib/api';
 import { regenerateChatMessage, streamChatMessage } from '@/lib/chat-stream';
 import { MarkdownMessage } from '@/components/chat/markdown-message';
+import { plural } from '@/lib/format';
 import { useRealtime } from '@/hooks/use-realtime';
 import {
   Copy,
@@ -323,7 +324,7 @@ export default function ChatDetailPage() {
             title={online ? 'Realtime connected' : 'Realtime offline'}
           />
           {presence.length > 0 && (
-            <Badge className="font-normal">{presence.length} online</Badge>
+            <Badge className="font-normal">{plural(presence.length, 'teammate')} online</Badge>
           )}
           <select
             aria-label="Model"

@@ -28,6 +28,7 @@ export class SearchService {
         where: {
           workspaceId,
           deletedAt: null,
+          project: { deletedAt: null },
           OR: [
             { title: { contains: query, mode: 'insensitive' } },
             { description: { contains: query, mode: 'insensitive' } },

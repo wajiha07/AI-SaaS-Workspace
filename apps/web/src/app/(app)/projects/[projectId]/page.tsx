@@ -6,7 +6,7 @@ import { useParams } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { Button, Input, Badge, Skeleton, Textarea, cn } from '@ai-workspace/ui';
 import { useAuthStore } from '@/stores/auth-store';
-import { projectApi, workspaceApi } from '@/lib/api';
+import { CALENDAR_QUERIES, projectApi, workspaceApi } from '@/lib/api';
 import { useRealtime } from '@/hooks/use-realtime';
 import {
   ArrowLeft,
@@ -15,14 +15,22 @@ import {
   Kanban,
   MessageSquare,
   Plus,
+  Settings2,
   Square,
   Timer,
+  Trash2,
   X,
 } from 'lucide-react';
-import { PRIORITY, TASK_STATUS, isOverdue, shortDate } from '@/lib/format';
+import { PRIORITY, TASK_STATUS, dueStampFromInput, isOverdue, shortDate } from '@/lib/format';
+import { PERMISSIONS, can } from '@/lib/permissions';
+import { ProjectSettings } from '@/components/projects/project-settings';
+import { TaskEditor } from '@/components/projects/task-editor';
 import { Avatar } from '@/components/layout/page';
 
-const COLUMNS = ['TODO', 'IN_PROGRESS', 'IN_REVIEW', 'DONE'] as const;
+const COLUMNS = ['BACKLOG', 'TODO', 'IN_PROGRESS', 'IN_REVIEW', 'DONE', 'CANCELED'];
+
+/** Shown only when they have tasks, to keep the board narrow. */
+const OPTIONAL_COLUMNS = ['BACKLOG', 'CANCELED'];
 
 const PRIORITIES = ['NONE', 'LOW', 'MEDIUM', 'HIGH', 'URGENT'] as const;
 
@@ -52,6 +60,7 @@ export default function ProjectBoardPage() {
   const [labelColor, setLabelColor] = useState('#6366f1');
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [comment, setComment] = useState('');
+  const [showSettings, setShowSettings] = useState(false);
   const [dragOver, setDragOver] = useState<string | null>(null);
   const { online, lastTaskEvent, joinProject } = useRealtime(workspace?.id);
 
@@ -131,14 +140,28 @@ export default function ProjectBoardPage() {
       return { previous };
     },
     onError: (_error, _change, context) => qc.setQueryData(projectKey, context?.previous),
-    onSettled: () => void qc.invalidateQueries({ queryKey: projectKey }),
+    onSettled: () => void refreshTasks(),
   });
+
+  const removeTask = useMutation({
+    mutationFn: (taskId: string) => projectApi.removeTask(workspace!.id, taskId),
+    onSuccess: () => {
+      setSelectedTaskId(null);
+      refreshTasks();
+    },
+  });
+
+  /** The board and both calendars show tasks. */
+  function refreshTasks() {
+    for (const key of CALENDAR_QUERIES) void qc.invalidateQueries({ queryKey: [key] });
+    return qc.invalidateQueries({ queryKey: projectKey });
+  }
 
   const createTask = useMutation({
     mutationFn: () =>
       projectApi.createTask(workspace!.id, params.projectId, {
         title,
-        dueAt: dueAt || undefined,
+        dueAt: dueAt ? dueStampFromInput(dueAt) : undefined,
       }),
     onSuccess: () => {
       setTitle('');
@@ -192,10 +215,7 @@ export default function ProjectBoardPage() {
     const map: Record<string, NonNullable<typeof project.data>['tasks']> = {};
     for (const col of COLUMNS) map[col] = [];
     for (const task of project.data?.tasks ?? []) {
-      const key = COLUMNS.includes(task.status as (typeof COLUMNS)[number])
-        ? task.status
-        : 'TODO';
-      map[key] = [...(map[key] ?? []), task];
+      map[task.status] = [...(map[task.status] ?? []), task];
     }
     return map;
   }, [project.data?.tasks]);
@@ -249,6 +269,20 @@ export default function ProjectBoardPage() {
             {project.data?.name ?? 'Project'}
           </h1>
           <Badge tone={online ? 'success' : 'neutral'}>{online ? 'Live' : 'Offline'}</Badge>
+          {project.data?.isArchived && <Badge tone="warning">Archived</Badge>}
+          {project.data && can(workspace?.role, PERMISSIONS.PROJECT_UPDATE) && (
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              className="size-8 shrink-0"
+              aria-label="Edit project"
+              aria-expanded={showSettings}
+              onClick={() => setShowSettings(!showSettings)}
+            >
+              <Settings2 />
+            </Button>
+          )}
         </div>
         <form
           className="flex w-full gap-2 md:w-auto"
@@ -276,6 +310,15 @@ export default function ProjectBoardPage() {
           </Button>
         </form>
       </header>
+
+      {showSettings && project.data && workspace && (
+        <ProjectSettings
+          workspaceId={workspace.id}
+          project={project.data}
+          canDelete={can(workspace.role, PERMISSIONS.PROJECT_DELETE)}
+          onClose={() => setShowSettings(false)}
+        />
+      )}
 
       <div className="flex flex-wrap items-center gap-2 px-4 pt-4 md:px-6">
         <div className="flex rounded-md bg-secondary p-0.5">
@@ -340,7 +383,7 @@ export default function ProjectBoardPage() {
 
       {view === 'board' && (
         <div className="flex min-h-0 flex-1 snap-x scroll-px-4 gap-3 overflow-x-auto px-4 py-4 md:snap-none md:px-6">
-          {COLUMNS.map((col) => (
+          {COLUMNS.filter((col) => !OPTIONAL_COLUMNS.includes(col) || byStatus[col]?.length).map((col) => (
             <section
               key={col}
               aria-label={TASK_STATUS[col]!.label}
@@ -519,6 +562,16 @@ export default function ProjectBoardPage() {
               <X />
             </Button>
           </div>
+
+          {workspace && (
+            <TaskEditor
+              key={selectedTask.id}
+              workspaceId={workspace.id}
+              task={selectedTask}
+              canEdit={can(workspace.role, PERMISSIONS.TASK_UPDATE)}
+              onSaved={refreshTasks}
+            />
+          )}
 
           <div className="mt-5 grid grid-cols-2 gap-3 text-xs font-medium text-muted-foreground">
             <label>
@@ -701,6 +754,27 @@ export default function ProjectBoardPage() {
               )}
             </form>
           </section>
+
+          {can(workspace?.role, PERMISSIONS.TASK_DELETE) && (
+            <div className="mt-8 border-t border-border pt-4">
+              <Button
+                size="sm"
+                variant="ghost"
+                className="text-destructive"
+                disabled={removeTask.isPending}
+                onClick={() => {
+                  if (window.confirm(`Delete “${selectedTask.title}”?`)) removeTask.mutate(selectedTask.id);
+                }}
+              >
+                <Trash2 /> Delete task
+              </Button>
+              {removeTask.error && (
+                <p className="mt-1 text-sm text-destructive" role="alert">
+                  {removeTask.error.message}
+                </p>
+              )}
+            </div>
+          )}
         </aside>
       )}
     </div>
